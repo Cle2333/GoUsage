@@ -17,7 +17,7 @@ public static class CcSwitchCredentialReader
                 return null;
             }
 
-            const string sql = """
+            const string orderedSql = """
                 select settings_config
                 from providers
                 where app_type in ('codex', 'opencode')
@@ -26,7 +26,21 @@ public static class CcSwitchCredentialReader
                 limit 20
                 """;
 
-            foreach (var settingsConfig in WinsqliteReader.QueryFirstColumn(path, sql))
+            const string fallbackSql = """
+                select settings_config
+                from providers
+                where app_type in ('codex', 'opencode')
+                  and settings_config like '%opencode.ai%'
+                limit 20
+                """;
+
+            var rows = WinsqliteReader.QueryFirstColumn(path, orderedSql);
+            if (rows.Count == 0)
+            {
+                rows = WinsqliteReader.QueryFirstColumn(path, fallbackSql);
+            }
+
+            foreach (var settingsConfig in rows)
             {
                 if (string.IsNullOrWhiteSpace(settingsConfig)
                     || settingsConfig.IndexOf("opencode.ai", StringComparison.OrdinalIgnoreCase) < 0)
@@ -34,20 +48,27 @@ public static class CcSwitchCredentialReader
                     continue;
                 }
 
-                using var document = JsonDocument.Parse(settingsConfig);
-                var root = document.RootElement;
-                var key = ReadKey(root);
-                if (!LooksLikeApiKey(key))
+                try
                 {
-                    continue;
-                }
+                    using var document = JsonDocument.Parse(settingsConfig);
+                    var key = ReadKey(document.RootElement);
+                    if (!ApiKeyResolver.LooksLikeApiKey(key))
+                    {
+                        continue;
+                    }
 
-                source = "CC Switch";
-                return key;
+                    source = "CC Switch";
+                    return key;
+                }
+                catch (JsonException)
+                {
+                }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException
-            or DllNotFoundException or BadImageFormatException)
+            or DllNotFoundException or BadImageFormatException or EntryPointNotFoundException
+            or System.Runtime.InteropServices.SEHException or ArgumentException or NotSupportedException
+            or InvalidOperationException)
         {
             source = null;
         }
@@ -103,16 +124,5 @@ public static class CcSwitchCredentialReader
         return true;
     }
 
-    private static bool LooksLikeApiKey(string? key)
-    {
-        if (string.IsNullOrWhiteSpace(key))
-        {
-            return false;
-        }
-
-        var trimmed = key.Trim();
-        return trimmed.Length is >= 16 and <= 512
-            && trimmed.All(character => !char.IsWhiteSpace(character) && !char.IsControl(character));
-    }
 }
 

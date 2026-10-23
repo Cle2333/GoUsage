@@ -5,12 +5,15 @@ namespace OpenCodeGoMonitor.Core.Services;
 
 public static class ApiKeyResolver
 {
-    public static ResolvedApiKey? Resolve(SettingsStore store, AppSettings settings)
+    public static ResolvedApiKey? Resolve(SettingsStore store, AppSettings settings, bool ignoreStoredKey = false)
     {
-        var stored = store.TryGetStoredApiKey(settings);
-        if (LooksLikeApiKey(stored))
+        if (!ignoreStoredKey)
         {
-            return new ResolvedApiKey(stored!, "已保存的设置");
+            var stored = store.TryGetStoredApiKey(settings);
+            if (LooksLikeApiKey(stored))
+            {
+                return new ResolvedApiKey(stored!, "已保存的设置");
+            }
         }
 
         var environmentKey = Environment.GetEnvironmentVariable("OPENCODE_GO_API_KEY")?.Trim();

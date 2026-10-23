@@ -23,8 +23,15 @@ public sealed class SettingsStore
 
     public string FilePath { get; }
 
+    public string? LastLoadError { get; private set; }
+
+    public string? LastLoadBackupPath { get; private set; }
+
     public AppSettings Load()
     {
+        LastLoadError = null;
+        LastLoadBackupPath = null;
+
         try
         {
             if (!File.Exists(FilePath))
@@ -37,8 +44,11 @@ public sealed class SettingsStore
             settings.Normalize();
             return settings;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or System.Security.SecurityException or JsonException)
         {
+            LastLoadError = exception.Message;
+            LastLoadBackupPath = TryBackupUnreadableFile();
             return new AppSettings();
         }
     }
@@ -62,9 +72,37 @@ public sealed class SettingsStore
 
     public void SetStoredApiKey(AppSettings settings, string? apiKey)
     {
-        settings.ProtectedApiKey = string.IsNullOrWhiteSpace(apiKey)
-            ? null
-            : DpapiSecretProtector.Protect(apiKey.Trim());
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            return;
+        }
+
+        settings.ProtectedApiKey = DpapiSecretProtector.Protect(apiKey.Trim());
+    }
+
+    public void ClearStoredApiKey(AppSettings settings)
+    {
+        settings.ProtectedApiKey = null;
+    }
+
+    private string? TryBackupUnreadableFile()
+    {
+        try
+        {
+            if (!File.Exists(FilePath))
+            {
+                return null;
+            }
+
+            var backupPath = FilePath + ".corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            File.Copy(FilePath, backupPath, overwrite: false);
+            return backupPath;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or System.Security.SecurityException)
+        {
+            return null;
+        }
     }
 }
 

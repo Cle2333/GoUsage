@@ -40,8 +40,22 @@ public sealed class GoUsageClient : IDisposable
             throw new GoUsageException("尚未配置 OpenCode API Key。", GoUsageErrorKind.Configuration);
         }
 
+        var trimmedKey = apiKey.Trim();
+        if (!ApiKeyResolver.LooksLikeApiKey(trimmedKey))
+        {
+            throw new GoUsageException("API Key 格式无效，请检查是否包含空格或控制字符。", GoUsageErrorKind.Configuration);
+        }
+
         using var request = new HttpRequestMessage(HttpMethod.Get, StatusEndpoint);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+        try
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", trimmedKey);
+        }
+        catch (Exception exception) when (exception is FormatException or ArgumentException)
+        {
+            throw new GoUsageException("API Key 格式无效，无法放入请求头。", GoUsageErrorKind.Configuration, innerException: exception);
+        }
+
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.UserAgent.ParseAdd("OpenCodeGoMonitor/1.0");
 
@@ -52,12 +66,12 @@ public sealed class GoUsageClient : IDisposable
                 HttpCompletionOption.ResponseContentRead,
                 cancellationToken).ConfigureAwait(false);
 
-            var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
                 throw CreateStatusException(response.StatusCode);
             }
 
+            var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             return GoStatusParser.Parse(body, DateTimeOffset.UtcNow);
         }
         catch (GoUsageException)
@@ -71,6 +85,10 @@ public sealed class GoUsageClient : IDisposable
         catch (HttpRequestException exception)
         {
             throw new GoUsageException("无法连接 OpenCode，请检查网络或代理。", GoUsageErrorKind.Network, innerException: exception);
+        }
+        catch (ObjectDisposedException exception)
+        {
+            throw new GoUsageException("额度客户端已关闭，请重新打开程序。", GoUsageErrorKind.Network, innerException: exception);
         }
     }
 

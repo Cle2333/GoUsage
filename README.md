@@ -29,7 +29,7 @@ Authorization: Bearer <API Key>
 2. 环境变量 `OPENCODE_GO_API_KEY`。
 3. CC Switch 数据库 `C:\Users\<用户>\.cc-switch\cc-switch.db` 中的 OpenCode 配置。
 
-设置窗口只显示 Key 的来源，不会回显明文。自动发现成功时，也可以直接留空保存。
+设置窗口只显示 Key 的来源，不会回显明文。输入框留空保存时会保留已保存的 Key；自动发现成功时也可以直接留空保存。要删除本机保存的 Key，请使用“清除已保存的 Key”按钮，保存后生效。
 
 ## 运行
 
@@ -68,6 +68,8 @@ dotnet publish src/OpenCodeGoMonitor/OpenCodeGoMonitor.csproj -c Release -r win-
 
 API Key 通过当前 Windows 用户的 DPAPI 加密后写入，不会以明文保存，也不会写入日志。数据请求只发送到 `opencode.ai`。
 
+如果设置文件损坏，程序会在启动时提示，并把原文件备份为同目录下的 `settings.json.corrupt-时间戳`，然后使用默认设置启动。
+
 ## 测试
 
 ```powershell
@@ -75,7 +77,7 @@ dotnet build OpenCodeGoMonitor.sln -c Debug
 & .\tests\OpenCodeGoMonitor.Tests\bin\Debug\net8.0-windows\OpenCodeGoMonitor.Tests.exe
 ```
 
-设置 `OPENCODE_GO_LIVE_TEST=1` 后运行同一测试程序，会额外请求真实额度接口。测试输出只显示百分比和来源，不显示 Key。
+设置 `OPENCODE_GO_LIVE_TEST=1` 后运行同一测试程序，会额外请求真实额度接口。测试输出只显示百分比和来源，不显示 Key。没有 DPAPI 或 CC Switch 数据的环境会把对应用例计为“跳过”，不计入通过。
 
 ## 已知限制
 

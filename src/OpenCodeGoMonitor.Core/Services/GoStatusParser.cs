@@ -49,7 +49,8 @@ public static class GoStatusParser
         {
             throw;
         }
-        catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException
+            or FormatException or OverflowException)
         {
             throw new GoUsageException("OpenCode 返回了无法识别的数据格式。", GoUsageErrorKind.Protocol, innerException: exception);
         }
@@ -109,12 +110,28 @@ public static class GoStatusParser
 
         if (value.ValueKind == JsonValueKind.String)
         {
-            return decimal.Parse(value.GetString() ?? string.Empty, CultureInfo.InvariantCulture);
+            if (decimal.TryParse(
+                    value.GetString(),
+                    NumberStyles.Number,
+                    CultureInfo.InvariantCulture,
+                    out var parsed))
+            {
+                return parsed;
+            }
+
+            throw new GoUsageException($"OpenCode 返回的 {propertyName} 不是有效数字。", GoUsageErrorKind.Protocol);
         }
 
         if (value.ValueKind == JsonValueKind.Number)
         {
-            return value.GetDecimal();
+            try
+            {
+                return value.GetDecimal();
+            }
+            catch (FormatException exception)
+            {
+                throw new GoUsageException($"OpenCode 返回的 {propertyName} 超出可表示范围。", GoUsageErrorKind.Protocol, innerException: exception);
+            }
         }
 
         throw new GoUsageException($"OpenCode 返回的 {propertyName} 类型无效。", GoUsageErrorKind.Protocol);

@@ -5,6 +5,10 @@ namespace OpenCodeGoMonitor.Core.Settings;
 public sealed class AppSettings
 {
     public const int DefaultRefreshSeconds = 60;
+    public const int MinRefreshSeconds = 15;
+    public const int MaxRefreshSeconds = 300;
+    public const double MinOpacity = 0.60;
+    public const double MaxOpacity = 1.0;
 
     public double? WindowLeft { get; set; }
 
@@ -29,8 +33,8 @@ public sealed class AppSettings
 
     public void Normalize()
     {
-        RefreshSeconds = Math.Clamp(RefreshSeconds, 15, 900);
-        Opacity = Math.Clamp(Opacity, 0.55, 1.0);
+        RefreshSeconds = Math.Clamp(RefreshSeconds, MinRefreshSeconds, MaxRefreshSeconds);
+        Opacity = Math.Clamp(Opacity, MinOpacity, MaxOpacity);
     }
 }
 

@@ -62,6 +62,8 @@ public partial class MainWindow : Window
     private bool _settingsOpen;
     private bool _windowStateReady;
 
+    public bool IsTrayAvailable => _notifyIcon is not null;
+
     public MainWindow(SettingsStore settingsStore, AppSettings settings)
     {
         StartupTrace.Write("MainWindow 构造开始");
@@ -208,7 +210,10 @@ public partial class MainWindow : Window
     private void RestartRefreshTimer()
     {
         _refreshTimer.Stop();
-        _refreshTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(_settings.RefreshSeconds, 15, 900));
+        _refreshTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(
+            _settings.RefreshSeconds,
+            AppSettings.MinRefreshSeconds,
+            AppSettings.MaxRefreshSeconds));
         _refreshTimer.Start();
     }
 
@@ -393,7 +398,8 @@ public partial class MainWindow : Window
         {
             _settingsStore.Save(_settings);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or System.Security.SecurityException)
         {
         }
     }
@@ -489,8 +495,7 @@ public partial class MainWindow : Window
 
     private void OnHideClick(object sender, RoutedEventArgs e)
     {
-        SaveWindowState();
-        Hide();
+        TryHideToTray();
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)
@@ -501,8 +506,29 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (!IsTrayAvailable)
+        {
+            _allowClose = true;
+            return;
+        }
+
         e.Cancel = true;
         Hide();
+    }
+
+    public bool TryHideToTray()
+    {
+        if (!IsTrayAvailable)
+        {
+            StatusDot.Fill = WarningBrush;
+            FooterText.Foreground = WarningBrush;
+            FooterText.Text = "系统托盘不可用，窗口保持显示";
+            return false;
+        }
+
+        SaveWindowState();
+        Hide();
+        return true;
     }
 
     private void OnClosed(object? sender, EventArgs e)
@@ -567,7 +593,7 @@ public partial class MainWindow : Window
             };
             _notifyIcon.MouseDoubleClick += (_, _) => ToggleWindowVisibility();
         }
-        catch (Exception exception) when (exception is ExternalException or ArgumentException or InvalidOperationException)
+        catch (Exception)
         {
             DisposeTrayIcon();
         }

@@ -38,9 +38,22 @@ public partial class App : Application
         window.Show();
         StartupTrace.Write("Window.Show 返回");
 
+        if (settingsStore.LastLoadError is not null)
+        {
+            var backup = settingsStore.LastLoadBackupPath is { } path
+                ? $"原设置文件已备份到：\n{path}"
+                : "原设置文件未能备份。";
+            MessageBox.Show(
+                window,
+                $"设置文件读取失败，已使用默认设置。\n{backup}",
+                "OpenCode Go",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+
         if (e.Args.Any(argument => string.Equals(argument, "--minimized", StringComparison.OrdinalIgnoreCase)))
         {
-            window.Hide();
+            window.TryHideToTray();
         }
     }
 

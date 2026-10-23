@@ -4,6 +4,8 @@ namespace OpenCodeGoMonitor;
 
 internal static class StartupTrace
 {
+    private static readonly object WriteLock = new();
+
     private static readonly bool Enabled =
         string.Equals(Environment.GetEnvironmentVariable("OPENCODEGO_MONITOR_TRACE"), "1", StringComparison.Ordinal);
 
@@ -18,9 +20,12 @@ internal static class StartupTrace
 
         try
         {
-            File.AppendAllText(FilePath, $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}");
+            lock (WriteLock)
+            {
+                File.AppendAllText(FilePath, $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}");
+            }
         }
-        catch (IOException)
+        catch (Exception)
         {
         }
     }

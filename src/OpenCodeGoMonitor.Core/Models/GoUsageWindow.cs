@@ -8,9 +8,19 @@ public sealed record GoUsageWindow(
 {
     private const decimal MicroCentsPerDollar = 100_000_000m;
 
-    public double UsedFraction => LimitMicroCents <= 0
-        ? 0
-        : Math.Clamp((double)(UsedMicroCents / LimitMicroCents), 0d, 1d);
+    public double UsedFraction
+    {
+        get
+        {
+            if (LimitMicroCents <= 0 || UsedMicroCents <= 0)
+            {
+                return 0d;
+            }
+
+            var fraction = (double)UsedMicroCents / (double)LimitMicroCents;
+            return double.IsFinite(fraction) ? Math.Clamp(fraction, 0d, 1d) : 0d;
+        }
+    }
 
     public double UsedPercent => UsedFraction * 100d;
 

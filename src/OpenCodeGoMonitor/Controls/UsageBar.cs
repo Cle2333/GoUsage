@@ -57,7 +57,7 @@ public sealed class UsageBar : FrameworkElement
         var radius = height / 2d;
         drawingContext.DrawRoundedRectangle(TrackBrush, null, new Rect(0, 0, width, height), radius, radius);
 
-        var fraction = Math.Clamp(Fraction, 0d, 1d);
+        var fraction = double.IsFinite(Fraction) ? Math.Clamp(Fraction, 0d, 1d) : 0d;
         if (fraction <= 0)
         {
             return;

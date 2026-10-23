@@ -45,12 +45,12 @@ public static class UsageFormatting
 
         if (days > 0)
         {
-            return $"{days} 天 {hours} 小时后重置";
+            return hours > 0 ? $"{days} 天 {hours} 小时后重置" : $"{days} 天后重置";
         }
 
         if (hours > 0)
         {
-            return $"{hours} 小时 {minutes} 分钟后重置";
+            return minutes > 0 ? $"{hours} 小时 {minutes} 分钟后重置" : $"{hours} 小时后重置";
         }
 
         return $"{minutes} 分钟后重置";
