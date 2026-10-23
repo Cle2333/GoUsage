@@ -1,0 +1,9 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+.appdata/
+artifacts/
+publish/
+TestResults/
