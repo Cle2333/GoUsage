@@ -26,3 +26,7 @@ TestResults/
 
 # ZCode 工具产物
 .zcode/
+
+# Python 缓存
+__pycache__/
+*.pyc

@@ -187,13 +187,18 @@ pub fn persist_window_geometry(window: WebviewWindow, state: State<'_, AppState>
 
 // ---------- 窗口外观 ----------
 
-/// 设置不透明度。原实现是 Window.Opacity；Tauri 没有 set_opacity，
-/// 所以由前端作用在根元素上，这里只负责持久化。
+/// 设置主窗口置顶。设置窗跟随同一状态，避免它单独压在其他应用之上。
 #[tauri::command]
 pub fn apply_always_on_top(window: WebviewWindow, enabled: bool) -> Result<(), AppError> {
     window
         .set_always_on_top(enabled)
-        .map_err(|error| AppError::new(ErrorKind::Configuration, error.to_string()))
+        .map_err(|error| AppError::new(ErrorKind::Configuration, error.to_string()))?;
+
+    if let Some(settings_window) = window.app_handle().get_webview_window("settings") {
+        let _ = settings_window.set_always_on_top(enabled);
+    }
+
+    Ok(())
 }
 
 #[tauri::command]
@@ -224,4 +229,17 @@ pub fn show_main_window(app: tauri::AppHandle) -> Result<(), AppError> {
 #[tauri::command]
 pub fn exit_app(app: tauri::AppHandle) {
     app.exit(0);
+}
+
+/// 仅开发期使用：把主窗口调整到指定逻辑尺寸，便于验证 330×226 / 640×360 两个极限。
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub fn debug_set_window_size(app: tauri::AppHandle, width: f64, height: f64) -> Result<(), AppError> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Err(AppError::new(ErrorKind::Configuration, "主窗口不存在。"));
+    };
+
+    window
+        .set_size(tauri::LogicalSize::new(width, height))
+        .map_err(|error| AppError::new(ErrorKind::Configuration, error.to_string()))
 }

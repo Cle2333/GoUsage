@@ -22,8 +22,16 @@ const SETTINGS_LABEL: &str = "settings";
 /// 打开（或聚焦）设置窗口。
 ///
 /// 设置窗口用独立 webview 承载 settings.html，对应原 SettingsWindow。
+/// 设置窗口跟随主窗口的置顶状态：主窗口置顶时设置窗也置顶，
+/// 否则设置窗只是普通窗口（不长期压在其他应用之上）。
 pub fn open_settings(app: &tauri::AppHandle) -> Result<(), error::AppError> {
+    let main_topmost = app
+        .get_webview_window("main")
+        .and_then(|window| window.is_always_on_top().ok())
+        .unwrap_or(false);
+
     if let Some(existing) = app.get_webview_window(SETTINGS_LABEL) {
+        let _ = existing.set_always_on_top(main_topmost);
         let _ = existing.show();
         let _ = existing.set_focus();
         return Ok(());
@@ -40,7 +48,7 @@ pub fn open_settings(app: &tauri::AppHandle) -> Result<(), error::AppError> {
     .decorations(false)
     .transparent(true)
     .shadow(false)
-    .always_on_top(true)
+    .always_on_top(main_topmost)
     .skip_taskbar(true)
     .visible(false)
     .center();
@@ -122,17 +130,25 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             }
         });
 
-    if let Some(icon) = app.default_window_icon().cloned() {
-        builder = builder.icon(icon);
-    }
-
     // macOS 菜单栏图标用 template 模式，自动适配浅色/深色菜单栏
     #[cfg(target_os = "macos")]
     {
-        builder = builder.icon_as_template(true);
+        let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))
+            .expect("内置托盘图标必须可解码");
+        builder = builder.icon(tray_icon).icon_as_template(true);
     }
 
-    builder.build(app)?;
+    #[cfg(not(target_os = "macos"))]
+    {
+        // Windows/Linux 用彩色应用图标
+        if let Some(icon) = app.default_window_icon().cloned() {
+            builder = builder.icon(icon);
+        }
+    }
+
+    if let Err(error) = builder.build(app) {
+        eprintln!("托盘图标创建失败：{error}");
+    }
     Ok(())
 }
 
@@ -175,6 +191,8 @@ pub fn run() {
             commands::hide_main_window,
             commands::show_main_window,
             commands::exit_app,
+            #[cfg(debug_assertions)]
+            commands::debug_set_window_size,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

@@ -1,0 +1,61 @@
+# 开发约束
+
+## 构建与测试
+
+```bash
+cd src-tauri && cargo test      # 后端 50 个用例
+npm test                        # 前端格式化断言
+npm run build                   # tsc 类型检查 + vite 构建
+npm run tauri dev               # 跑应用
+```
+
+- Rust 工具链装了但不在默认 PATH，命令前加 `export PATH="$HOME/.cargo/bin:$PATH"`。
+- 国内网络下 rustup 与 cargo 需要走镜像（USTC / rsproxy），否则 `static.rust-lang.org` 只有几百字节每秒。
+- `cargo test` 要能重复跑：测试不能复用生产钥匙串条目（`OpenCodeGoMonitor` / `api-key`），否则会删掉用户真实保存的 Key。用 `OpenCodeGoMonitor-tests` 之类的独立条目。
+
+## 窗口尺寸
+
+最小 `330×226`，最大 `640×360`。**四个尺寸值必须三处同步**：
+
+1. `src-tauri/tauri.conf.json` 的 `minWidth` / `minHeight` / `maxWidth` / `maxHeight`
+2. `src-tauri/src/window_state.rs` 的 `MIN_WINDOW_WIDTH` 等四个常量
+3. `src/styles/app.css` 的 `--min-width` 等四个自定义属性
+
+## 界面约束
+
+- 图标一律用 `src/ui/icons.ts` 里的内联 SVG 路径（来自原 XAML 的 StreamGeometry）。**不要用图标字体**：缺字体时按钮会显示方框。
+- 三组额度由 `src/ui/card.ts` 的同一个 `createMeter` 生成，不要在 HTML 里手写三段重复块。
+- 额度标签行必须是三列网格：标签 `auto` / 倒计时 `1fr` 且 `text-overflow: ellipsis` / 百分比 `auto`。改成叠加布局后最小宽度会重叠。
+- 每组「标签行 + 进度条」是 `flex: 1 1 0` 且 `min-height: 31px`，作为整体在剩余高度里等比伸缩。不要在父级拆成两个独立行。
+- 进度条填充宽度取 `max(高度, 宽度 × 比例)`，保证极小比例也可见。
+- 8 位十六进制颜色不能直接从 XAML 抄：XAML 是 `#AARRGGBB`，CSS 是 `#RRGGBBAA`。一律写 `rgba()`。
+
+## 窗口行为
+
+- 关闭主窗口 = 隐藏到托盘，不退出进程（`on_window_event` 里 `prevent_close`）。
+- 退出只能走托盘菜单「退出」（`app.exit(0)`），或托盘创建失败时第一次关闭就真关。
+- macOS 用 `ActivationPolicy::Accessory` 隐藏 Dock 图标；Windows 用 `skipTaskbar`。
+- 托盘图标在 macOS 用 `icons/tray.png` + `icon_as_template(true)`，图形必须是纯黑 + alpha。
+- **不要**在 `tauri.conf.json` 里再配 `app.trayIcon`：会和代码里的 `TrayIconBuilder` 重复创建。
+- 窗口阴影用 CSS `box-shadow`，`tauri.conf.json` 里 `shadow: false`；原生矩形阴影配圆角卡片会露出直角。
+- 窗口不透明度作用在 `.card` 的 CSS `opacity` 上（Tauri 没有 `set_opacity`）。
+
+## 数据与密钥
+
+- Key 读取顺序：系统凭据库 → `OPENCODE_GO_API_KEY` → CC Switch 数据库。
+- Key 明文只在 Rust 侧存在，永远不序列化给前端。`detect_key` 只回来源标签。
+- 错误统一序列化为 `{ kind, message }`，中文文案只在 Rust 维护一份。
+- 设置文件读取失败时必须先备份为 `settings.json.corrupt-时间戳`，再回退默认值；否则窗口位置自动保存会覆盖原文件。
+- 保持 `100,000,000 microcents = 1 USD` 的换算和向下取整规则。
+- 保存设置前必须先请求一次额度接口验证 Key，失败时一个字段都不写。
+- 设置窗 Key 输入框留空必须保留已保存的 Key；清空只能走 `clear_api_key`。
+
+## 前端
+
+- 不要在模块顶层调用 `getCurrentWindow()` 等 Tauri API：浏览器里跑会直接抛错，页面白屏。放进函数里并 `catch`。
+- 事件监听、命令调用失败都要 `catch`，保证非 Tauri 环境（浏览器调样式）也能渲染。
+- mock 数据在 `src/lib/mock.ts`，只在 `VITE_MOCK=1` 时通过变量路径动态导入；不要写成字面量 `import("./mock.ts")`，否则会被打进生产包。
+
+## legacy/
+
+`legacy/` 是原来的 .NET 8 + WPF 实现，只作对照参考，不参与构建。改动新实现前可以先对照这边的行为，但不要在这里提交修复。

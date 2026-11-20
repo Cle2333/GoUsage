@@ -134,11 +134,16 @@ def draw_app_icon(size=1024):
     return canvas
 
 
-def draw_tray_icon(size=64):
-    """macOS template 图标必须是纯黑 + alpha，系统会自动反色适配浅/深色菜单栏。"""
+def draw_tray_icon(size=128):
+    """macOS 菜单栏图标。
+
+    用纯黑实心 + alpha：系统在 template 模式下会按菜单栏明暗自动反色。
+    画布留边，实际图形约占 88%，避免贴边被系统裁切。
+    """
     canvas = Canvas(size)
-    scale = size / 32.0
-    arc_box = (7 * scale, 7 * scale, 18 * scale, 18 * scale)
+    scale = size / 32.0 * 0.88
+    offset = size * 0.06
+    arc_box = (7 * scale + offset, 7 * scale + offset, 18 * scale, 18 * scale)
     arc_radius = arc_box[2] / 2
     arc_cx = arc_box[0] + arc_radius
     arc_cy = arc_box[1] + arc_radius
@@ -155,10 +160,11 @@ def draw_tray_icon(size=64):
         return (angle - start) % 360 <= sweep
 
     canvas.coverage_fill(in_arc, color)
+    _draw_round_caps(canvas, arc_cx, arc_cy, arc_radius, stroke, start, sweep, color)
 
     dot_r = 5 * scale / 2
-    dot_cx = (20 + 2.5) * scale
-    dot_cy = (19 + 2.5) * scale
+    dot_cx = (20 + 2.5) * scale + offset
+    dot_cy = (19 + 2.5) * scale + offset
     canvas.coverage_fill(
         lambda x, y: (x - dot_cx) ** 2 + (y - dot_cy) ** 2 <= dot_r * dot_r,
         color,

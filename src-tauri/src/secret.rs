@@ -67,31 +67,53 @@ impl SecretStore {
 mod tests {
     use super::*;
 
+    /// 测试专用条目名，绝不能碰生产条目（否则会删掉用户真实保存的 Key）。
+    const TEST_SERVICE: &str = "OpenCodeGoMonitor-tests";
+    const TEST_ACCOUNT: &str = "roundtrip-probe";
+
+    fn test_entry() -> keyring::Result<Entry> {
+        Entry::new(TEST_SERVICE, TEST_ACCOUNT)
+    }
+
     /// 钥匙串读写往返。CI 或没有登录钥匙串的环境会跳过，
     /// 与原来 DPAPI 用例在无 UserProfile 环境标记跳过的处理一致。
     #[test]
     fn keyring_roundtrip() {
-        const PROBE: &str = "oc_sk_keyring_probe_1234567890";
+        const PROBE: &str = "unit-test-probe-value";
 
-        if !SecretStore::set(PROBE) {
+        let Ok(entry) = test_entry() else {
+            eprintln!("跳过：当前环境无法访问系统凭据库");
+            return;
+        };
+
+        let _ = entry.delete_credential();
+
+        if entry.set_password(PROBE).is_err() {
             eprintln!("跳过：当前环境无法写入系统凭据库");
             return;
         }
 
-        assert_eq!(SecretStore::get().as_deref(), Some(PROBE));
-        assert!(SecretStore::clear());
-        assert!(SecretStore::get().is_none());
+        assert_eq!(
+            test_entry().unwrap().get_password().ok().as_deref(),
+            Some(PROBE)
+        );
+        assert!(entry.delete_credential().is_ok());
+        assert!(matches!(
+            test_entry().unwrap().get_password(),
+            Err(keyring::Error::NoEntry)
+        ));
     }
 
     #[test]
     fn set_ignores_blank_input() {
         assert!(!SecretStore::set("   "));
+        assert!(!SecretStore::set(""));
     }
 
+    /// 生产条目的 get/clear 在没有 Key 时也必须安全返回。
+    /// 这里只读，不删除，避免破坏用户已保存的 Key。
     #[test]
-    fn clear_is_idempotent() {
-        // 连清两次都不能报错
-        let _ = SecretStore::clear();
-        let _ = SecretStore::clear();
+    fn production_entry_read_is_safe() {
+        let _ = SecretStore::get();
     }
 }

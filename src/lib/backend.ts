@@ -84,18 +84,107 @@ export function toAppError(error: unknown): AppError {
   return { kind: "server", message: String(error) };
 }
 
+/**
+ * 界面自检模式：`VITE_MOCK=1` 时前端完全跑假数据，
+ * 用于在浏览器里调样式（此时没有 Tauri 运行时）。
+ * 通过动态 import 引入，生产构建不会打包 mock.ts。
+ */
+const useMock = import.meta.env["VITE_MOCK"] === "1";
+
+const MOCK_SETTINGS: AppSettings = {
+  windowLeft: null,
+  windowTop: null,
+  windowWidth: null,
+  windowHeight: null,
+  refreshSeconds: 60,
+  opacity: 0.97,
+  topmost: false,
+  launchAtStartup: false,
+};
+
+async function mockModule(): Promise<{ mockStatus: () => StatusResult }> {
+  // 用变量拼路径，避免 Vite 静态分析把这个模块打进生产包
+  const path = "./mock.ts";
+  return import(/* @vite-ignore */ path);
+}
+
 export const backend = {
-  fetchStatus: () => invoke<StatusResult>("fetch_status"),
-  verifyApiKey: (apiKey: string) => invoke<StatusResult>("verify_api_key", { apiKey }),
-  detectKey: (ignoreStored: boolean) => invoke<KeyInfo>("detect_key", { ignoreStored }),
-  saveApiKey: (apiKey: string) => invoke<boolean>("save_api_key", { apiKey }),
-  clearApiKey: () => invoke<boolean>("clear_api_key"),
-  loadSettings: () => invoke<SettingsPayload>("load_settings"),
-  saveSettings: (update: SettingsUpdate) => invoke<AppSettings>("save_settings", { update }),
-  persistWindowGeometry: () => invoke<void>("persist_window_geometry"),
-  applyAlwaysOnTop: (enabled: boolean) => invoke<void>("apply_always_on_top", { enabled }),
-  openSettingsWindow: () => invoke<void>("open_settings_window"),
-  hideMainWindow: () => invoke<void>("hide_main_window"),
-  showMainWindow: () => invoke<void>("show_main_window"),
-  exitApp: () => invoke<void>("exit_app"),
+  fetchStatus: async (): Promise<StatusResult> => {
+    if (useMock) {
+      return (await mockModule()).mockStatus();
+    }
+    return invoke<StatusResult>("fetch_status");
+  },
+  verifyApiKey: async (apiKey: string): Promise<StatusResult> => {
+    if (useMock) {
+      return (await mockModule()).mockStatus();
+    }
+    return invoke<StatusResult>("verify_api_key", { apiKey });
+  },
+  detectKey: async (ignoreStored: boolean): Promise<KeyInfo> => {
+    if (useMock) {
+      return { hasStoredKey: false, source: "环境变量" };
+    }
+    return invoke<KeyInfo>("detect_key", { ignoreStored });
+  },
+  saveApiKey: async (apiKey: string): Promise<boolean> => {
+    if (useMock) {
+      return true;
+    }
+    return invoke<boolean>("save_api_key", { apiKey });
+  },
+  clearApiKey: async (): Promise<boolean> => {
+    if (useMock) {
+      return true;
+    }
+    return invoke<boolean>("clear_api_key");
+  },
+  loadSettings: async (): Promise<SettingsPayload> => {
+    if (useMock) {
+      return { settings: MOCK_SETTINGS, hasStoredKey: false, startupEnabled: false };
+    }
+    return invoke<SettingsPayload>("load_settings");
+  },
+  saveSettings: async (update: SettingsUpdate): Promise<AppSettings> => {
+    if (useMock) {
+      return { ...MOCK_SETTINGS, ...update };
+    }
+    return invoke<AppSettings>("save_settings", { update });
+  },
+  persistWindowGeometry: async (): Promise<void> => {
+    if (useMock) {
+      return;
+    }
+    return invoke<void>("persist_window_geometry");
+  },
+  applyAlwaysOnTop: async (enabled: boolean): Promise<void> => {
+    if (useMock) {
+      return;
+    }
+    return invoke<void>("apply_always_on_top", { enabled });
+  },
+  openSettingsWindow: async (): Promise<void> => {
+    if (useMock) {
+      return;
+    }
+    return invoke<void>("open_settings_window");
+  },
+  hideMainWindow: async (): Promise<void> => {
+    if (useMock) {
+      return;
+    }
+    return invoke<void>("hide_main_window");
+  },
+  showMainWindow: async (): Promise<void> => {
+    if (useMock) {
+      return;
+    }
+    return invoke<void>("show_main_window");
+  },
+  exitApp: async (): Promise<void> => {
+    if (useMock) {
+      return;
+    }
+    return invoke<void>("exit_app");
+  },
 };

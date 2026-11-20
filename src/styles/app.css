@@ -1,7 +1,7 @@
 /* 配色与尺寸逐项对齐 legacy/src/OpenCodeGoMonitor/App.xaml */
 
 :root {
-  --card: #f51b1b1d;
+  --card: rgba(27, 27, 29, 0.961);
   --text-primary: #f5f5f7;
   --text-secondary: #9c9ca2;
   --text-muted: #717177;
@@ -10,7 +10,7 @@
   --danger: #ff8585;
   --warning: #ffc66d;
   --input: #2a2a2d;
-  --hover: #1cffffff;
+  --hover: rgba(255, 255, 255, 0.110);
 
   /* 窗口尺寸常量：与 src-tauri/tauri.conf.json 的 min/max 保持同步 */
   --min-width: 330px;
@@ -34,12 +34,19 @@ html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  height: 100%;
   background: transparent;
   overflow: hidden;
   /* 窗口本身透明；拖动/选择文本会破坏悬浮卡片的操作手感 */
   -webkit-user-select: none;
   user-select: none;
   cursor: default;
+}
+
+#app {
+  width: 100%;
+  height: 100%;
 }
 
 /* macOS 下 webview 里所有元素都不该显示右键菜单之外的原生控件 */
@@ -58,22 +65,23 @@ textarea {
 }
 
 .card {
-  position: relative;
+  /* 绝对定位铺满 webview：避免 100vw/100vh 把滚动条宽度算进来 */
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  width: 100%;
-  height: 100%;
   padding: 15px 18px 13px;
   border-radius: 20px;
   /* 原 WPF 用 DropShadowEffect(BlurRadius=28, ShadowDepth=7, Opacity=0.42)。
      原生窗口阴影配圆角会露出直角，所以 tauri.conf.json 里 shadow:false，
      改成 CSS box-shadow 让阴影跟随圆角。 */
   box-shadow: 0 7px 28px rgba(0, 0, 0, 0.42);
-  border: 1px solid #20ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.125);
   background: var(--card);
   /* 不透明度由设置控制（原 Window.Opacity） */
   opacity: var(--window-opacity, 0.97);
   transition: opacity 120ms ease;
+  overflow: hidden;
 }
 
 /* ---------- 标题栏 ---------- */
@@ -121,7 +129,7 @@ textarea {
   margin-left: 8px;
   padding: 2px 6px;
   border-radius: 5px;
-  background: #18ffffff;
+  background: rgba(255, 255, 255, 0.094);
   font-size: 9px;
   font-weight: 600;
   color: var(--text-secondary);
@@ -151,7 +159,7 @@ textarea {
 }
 
 .icon-button:active {
-  background: #26ffffff;
+  background: rgba(255, 255, 255, 0.149);
 }
 
 .icon-button:disabled {
@@ -192,7 +200,8 @@ textarea {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  flex: 1;
+  /* 三组等分剩余高度，最小 31px（对应原 RowDefinition MinHeight="31"） */
+  flex: 1 1 0;
   min-height: 31px;
 }
 
@@ -356,4 +365,318 @@ textarea {
   width: 8px;
   height: 8px;
   cursor: nwse-resize;
+}
+
+/* ==================== 设置窗口 ==================== */
+/* 尺寸与原 SettingsWindow.xaml 一致：424x620，内边距 24,18,24,18 */
+
+.settings-body {
+  width: 100vw;
+  height: 100vh;
+}
+
+.settings-card {
+  padding: 18px 24px;
+  gap: 0;
+  /* 不透明度滑块只作用于主卡片，设置窗口始终保持不透明可读 */
+  opacity: 1;
+}
+
+.settings-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  cursor: grab;
+  flex: 0 0 auto;
+}
+
+.settings-header:active {
+  cursor: grabbing;
+}
+
+.settings-title {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.settings-subtitle {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.settings-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 18px 0 12px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 6px;
+  /* 滚到底时最后一行不贴边 */
+  padding-bottom: 4px;
+}
+
+.settings-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.settings-scroll::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: #3a3a3d;
+}
+
+.section-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.section-hint {
+  margin: 5px 0 0;
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--text-secondary);
+}
+
+.field-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.settings-scroll > .field-label {
+  margin: 16px 0 7px;
+}
+
+.password-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.200);
+  border-radius: 9px;
+  background: var(--input);
+  color: var(--text-primary);
+  font-size: 13px;
+  caret-color: var(--accent);
+  outline: none;
+  transition: border-color 120ms ease;
+}
+
+.password-input:focus {
+  border-color: rgba(123, 227, 164, 0.600);
+}
+
+.button-row {
+  display: flex;
+  align-items: center;
+  margin-top: 9px;
+  gap: 8px;
+}
+
+.source-text {
+  margin-left: 2px;
+  font-size: 10.5px;
+  line-height: 15px;
+  color: var(--text-secondary);
+}
+
+.secondary-button {
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: #2b2b2e;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 90ms ease;
+}
+
+.secondary-button:hover {
+  background: #38383c;
+}
+
+.secondary-button:active {
+  background: #242427;
+}
+
+.secondary-button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.primary-button {
+  height: 38px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #0d2418;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 90ms ease;
+}
+
+.primary-button:hover {
+  background: #92ecb4;
+}
+
+.primary-button:active {
+  background: #64d18d;
+}
+
+.primary-button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.divider {
+  height: 1px;
+  margin: 20px 0 18px;
+  background: rgba(255, 255, 255, 0.078);
+}
+
+.slider-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+/* 第二组滑块（窗口不透明度）上方留出与前一组提示文字的分隔 */
+.slider-head + .slider + .slider-head,
+.field-hint + .slider-head {
+  margin-top: 18px;
+}
+
+.slider-value {
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.field-hint {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+/* 原生 range 在 WebView 里样式差异大，这里完全自绘 */
+.slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--accent) 0%,
+    var(--accent) var(--fill, 0%),
+    #3a3a3d var(--fill, 0%),
+    #3a3a3d 100%
+  );
+}
+
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  margin-top: -5.5px;
+  border: 2px solid #0d2418;
+  border-radius: 50%;
+  background: #f5f5f7;
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  margin-top: 12px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.checkbox:first-of-type {
+  margin-top: 14px;
+}
+
+.checkbox input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.checkbox-box {
+  position: relative;
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--track);
+  border-radius: 5px;
+  background: var(--input);
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.checkbox-box::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 3px;
+  width: 7px;
+  height: 5px;
+  border-left: 2px solid #0d2418;
+  border-bottom: 2px solid #0d2418;
+  transform: rotate(-45deg);
+  opacity: 0;
+  transition: opacity 90ms ease;
+}
+
+.checkbox input:checked + .checkbox-box {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.checkbox input:checked + .checkbox-box::after {
+  opacity: 1;
+}
+
+.checkbox:hover .checkbox-box {
+  border-color: rgba(123, 227, 164, 0.502);
+}
+
+.checkbox > span:last-child {
+  margin-left: 9px;
+}
+
+.settings-scroll > .secondary-button {
+  margin-top: 18px;
+}
+
+.message {
+  margin: 18px 0 0;
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--text-secondary);
+}
+
+.settings-footer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.footer-brand {
+  flex: 1;
+  font-size: 10px;
+  color: var(--text-muted);
 }

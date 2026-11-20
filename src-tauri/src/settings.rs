@@ -26,7 +26,7 @@ pub struct AppSettings {
     pub refresh_seconds: i64,
     #[serde(default = "default_opacity")]
     pub opacity: f64,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub topmost: bool,
     #[serde(default)]
     pub launch_at_startup: bool,
@@ -40,10 +40,6 @@ fn default_opacity() -> f64 {
     0.97
 }
 
-fn default_true() -> bool {
-    true
-}
-
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -53,7 +49,7 @@ impl Default for AppSettings {
             window_height: None,
             refresh_seconds: DEFAULT_REFRESH_SECONDS,
             opacity: 0.97,
-            topmost: true,
+            topmost: false,
             launch_at_startup: false,
         }
     }
@@ -263,7 +259,8 @@ mod tests {
         assert!(failure.is_none());
         assert!((loaded.opacity - 0.9).abs() < 1e-9);
         assert_eq!(loaded.refresh_seconds, DEFAULT_REFRESH_SECONDS);
-        assert!(loaded.topmost);
+        // 字段缺失时默认不置顶
+        assert!(!loaded.topmost);
     }
 
     /// 隐私要求：设置文件里不能出现任何 Key 相关明文。
