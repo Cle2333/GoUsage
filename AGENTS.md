@@ -34,11 +34,13 @@ npm run tauri dev               # 跑应用
 
 - 关闭主窗口 = 隐藏到托盘，不退出进程（`on_window_event` 里 `prevent_close`）。
 - 退出只能走托盘菜单「退出」（`app.exit(0)`），或托盘创建失败时第一次关闭就真关。
+- **`RunEvent::ExitRequested` 不能无条件 `prevent_exit()`**：`app.exit(code)` 也会触发这个事件（`code` 为 `Some`），无条件拦截会让托盘「退出」失效、进程杀不掉。规则是只在 `code.is_none()`（窗口全被销毁）时拦，见 `should_stay_resident` 和它的两个测试。
 - macOS 用 `ActivationPolicy::Accessory` 隐藏 Dock 图标；Windows 用 `skipTaskbar`。
 - 托盘图标在 macOS 用 `icons/tray.png` + `icon_as_template(true)`，图形必须是纯黑 + alpha。
 - **不要**在 `tauri.conf.json` 里再配 `app.trayIcon`：会和代码里的 `TrayIconBuilder` 重复创建。
 - 窗口阴影用 CSS `box-shadow`，`tauri.conf.json` 里 `shadow: false`；原生矩形阴影配圆角卡片会露出直角。
 - 窗口不透明度作用在 `.card` 的 CSS `opacity` 上（Tauri 没有 `set_opacity`）。
+- 设置窗跟随主窗口的置顶状态，不要固定 `always_on_top(true)`，否则它会长期压在其他应用之上。
 
 ## 数据与密钥
 

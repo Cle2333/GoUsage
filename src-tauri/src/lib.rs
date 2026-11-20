@@ -253,9 +253,40 @@ pub fn run() {
         .expect("Tauri 应用启动失败");
 
     builder.run(|_app, event| {
-        if let RunEvent::ExitRequested { api, .. } = event {
-            // 托盘常驻：窗口全部关闭也不退出进程，只有显式 exit() 才结束
-            api.prevent_exit();
+        if let RunEvent::ExitRequested { code, api, .. } = event {
+            if should_stay_resident(code) {
+                api.prevent_exit();
+            }
         }
     });
+}
+
+/// 是否应该拦下这次退出请求（让进程继续常驻托盘）。
+///
+/// Tauri 的 `ExitRequested` 有两条来源：
+/// - 所有窗口被销毁：`code` 为 `None` → 拦住，托盘常驻。
+/// - 显式 `app.exit(code)`（托盘「退出」菜单）：`code` 为 `Some` → 放行。
+///
+/// 早期实现无条件 `prevent_exit()`，把 `app.exit(0)` 自己也拦掉了，
+/// 表现为托盘「退出」点了没反应、进程杀不掉。这个函数把规则固化下来。
+fn should_stay_resident(code: Option<i32>) -> bool {
+    code.is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_stay_resident;
+
+    #[test]
+    fn window_close_keeps_process_resident() {
+        // 所有窗口关闭时 code 为 None，必须拦住以保持托盘常驻
+        assert!(should_stay_resident(None));
+    }
+
+    #[test]
+    fn explicit_exit_is_not_blocked() {
+        // 托盘「退出」走 app.exit(0)，必须放行
+        assert!(!should_stay_resident(Some(0)));
+        assert!(!should_stay_resident(Some(1)));
+    }
 }
