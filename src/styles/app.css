@@ -1,0 +1,359 @@
+/* 配色与尺寸逐项对齐 legacy/src/OpenCodeGoMonitor/App.xaml */
+
+:root {
+  --card: #f51b1b1d;
+  --text-primary: #f5f5f7;
+  --text-secondary: #9c9ca2;
+  --text-muted: #717177;
+  --accent: #7be3a4;
+  --track: #4a4a4d;
+  --danger: #ff8585;
+  --warning: #ffc66d;
+  --input: #2a2a2d;
+  --hover: #1cffffff;
+
+  /* 窗口尺寸常量：与 src-tauri/tauri.conf.json 的 min/max 保持同步 */
+  --min-width: 330px;
+  --max-width: 640px;
+  --min-height: 226px;
+  --max-height: 360px;
+
+  font-family: "Segoe UI Variable Text", "Microsoft YaHei UI", -apple-system,
+    BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  font-size: 13px;
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  /* 窗口本身透明；拖动/选择文本会破坏悬浮卡片的操作手感 */
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+/* macOS 下 webview 里所有元素都不该显示右键菜单之外的原生控件 */
+input,
+textarea {
+  font-family: inherit;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* ---------- 主卡片 ---------- */
+
+.card-body {
+  width: 100vw;
+  height: 100vh;
+}
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 15px 18px 13px;
+  border-radius: 20px;
+  /* 原 WPF 用 DropShadowEffect(BlurRadius=28, ShadowDepth=7, Opacity=0.42)。
+     原生窗口阴影配圆角会露出直角，所以 tauri.conf.json 里 shadow:false，
+     改成 CSS box-shadow 让阴影跟随圆角。 */
+  box-shadow: 0 7px 28px rgba(0, 0, 0, 0.42);
+  border: 1px solid #20ffffff;
+  background: var(--card);
+  /* 不透明度由设置控制（原 Window.Opacity） */
+  opacity: var(--window-opacity, 0.97);
+  transition: opacity 120ms ease;
+}
+
+/* ---------- 标题栏 ---------- */
+
+.header {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  cursor: grab;
+}
+
+.header:active {
+  cursor: grabbing;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 8px;
+  background: #1b3225;
+  color: var(--accent);
+  font-family: "Cascadia Code", Consolas, ui-monospace, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+}
+
+.title-group {
+  display: flex;
+  align-items: center;
+  margin-left: 9px;
+  min-width: 0;
+}
+
+.title {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.plan-badge {
+  margin-left: 8px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #18ffffff;
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* ---------- 图标按钮 ---------- */
+
+.icon-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 90ms ease, color 90ms ease;
+}
+
+.icon-button:hover {
+  background: var(--hover);
+  color: var(--text-primary);
+}
+
+.icon-button:active {
+  background: #26ffffff;
+}
+
+.icon-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.icon-button svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  /* WPF 的 StreamGeometry 是 24x24 坐标系 */
+  vector-effect: non-scaling-stroke;
+}
+
+.icon-button.small {
+  width: 24px;
+  height: 24px;
+}
+
+/* ---------- 额度行 ---------- */
+
+.meters {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 0;
+  padding-top: 14px;
+}
+
+/* 每组「标签行 + 进度条」作为整体垂直居中，不要在父级用两个星号行 */
+.meter {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1;
+  min-height: 31px;
+}
+
+.meter + .meter {
+  margin-top: 12px;
+}
+
+.meter-head {
+  /* 必须是三列：标签 Auto / 倒计时 * 且省略号 / 百分比 Auto。
+     改成叠加布局后最小宽度会重叠。 */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.meter-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.meter-reset {
+  margin: 0 8px;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meter-percent {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bar {
+  position: relative;
+  height: 6px;
+  margin-top: 8px;
+  border-radius: 3px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  /* 最小可见宽度 = 高度（原 UsageBar 的 Math.max(height, width * fraction)），
+     由 JS 用像素值设置，这里只负责过渡 */
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width 260ms ease, background 160ms ease;
+}
+
+/* ---------- 页脚 ---------- */
+
+.footer {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  margin-top: 14px;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: background 160ms ease;
+}
+
+.footer-text {
+  margin: 0 8px 0 6px;
+  overflow: hidden;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.footer-text.error {
+  color: var(--danger);
+}
+
+.refresh-spinner.spinning svg {
+  animation: spin 850ms linear infinite;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- 缩放手柄 ---------- */
+
+/* 原实现用 WM_NCHITTEST 在 7px 边缘返回缩放命中。
+     这里用透明热区 + startResizeDragging，热区尺寸与 7px 一致。 */
+.resize-handle {
+  position: fixed;
+  z-index: 10;
+  /* 拖动热区不吃鼠标事件以外的行为 */
+  -webkit-app-region: no-drag;
+}
+
+.resize-n {
+  top: 0;
+  left: 8px;
+  right: 8px;
+  height: 7px;
+  cursor: ns-resize;
+}
+.resize-s {
+  bottom: 0;
+  left: 8px;
+  right: 8px;
+  height: 7px;
+  cursor: ns-resize;
+}
+.resize-w {
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 7px;
+  cursor: ew-resize;
+}
+.resize-e {
+  top: 8px;
+  bottom: 8px;
+  right: 0;
+  width: 7px;
+  cursor: ew-resize;
+}
+.resize-nw {
+  top: 0;
+  left: 0;
+  width: 8px;
+  height: 8px;
+  cursor: nwse-resize;
+}
+.resize-ne {
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 8px;
+  cursor: nesw-resize;
+}
+.resize-sw {
+  bottom: 0;
+  left: 0;
+  width: 8px;
+  height: 8px;
+  cursor: nesw-resize;
+}
+.resize-se {
+  bottom: 0;
+  right: 0;
+  width: 8px;
+  height: 8px;
+  cursor: nwse-resize;
+}

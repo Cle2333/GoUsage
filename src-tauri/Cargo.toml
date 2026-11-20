@@ -1,0 +1,48 @@
+[package]
+name = "opencode-go-monitor"
+version = "1.0.0"
+description = "OpenCode Go 额度悬浮监视器"
+authors = ["Cle2333"]
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "opencode_go_monitor_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+# HTTP 与 TLS：默认走系统 TLS（macOS Security.framework / Windows SChannel），
+# 避免额外打包 OpenSSL。
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
+url = "2"
+
+# 读 CC Switch 的 SQLite 库。bundled 自带 SQLite 源码，不依赖系统库。
+rusqlite = { version = "0.43", features = ["bundled"] }
+
+# Key 加密存储。3.x 的后端按 Cargo 条件依赖自动选：
+# macOS 走 Security.framework（钥匙串），Windows 走 Credential Manager。
+keyring = { version = "3.6", default-features = false, features = ["apple-native", "windows-native"] }
+
+chrono = { version = "0.4", features = ["serde"] }
+directories = "6"
+
+[dev-dependencies]
+wiremock = "0.6"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[features]
+# Tauri 官方推荐：release 构建时自定义协议，dev 走 http
+custom-protocol = ["tauri/custom-protocol"]

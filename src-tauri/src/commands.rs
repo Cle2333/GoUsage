@@ -1,0 +1,227 @@
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use tauri::{Manager, State, WebviewWindow};
+
+use crate::apikey;
+use crate::client::UsageClient;
+use crate::error::{AppError, ErrorKind};
+use crate::models::StatusResult;
+use crate::secret::SecretStore;
+use crate::settings::{AppSettings, SettingsStore};
+use crate::window_state;
+
+/// 应用全局状态。用 Arc 是为了让命令里的异步请求不持锁。
+pub struct AppState {
+    pub settings_store: SettingsStore,
+    pub client: Arc<UsageClient>,
+    pub settings: std::sync::Mutex<AppSettings>,
+}
+
+impl AppState {
+    pub fn new(settings_store: SettingsStore, settings: AppSettings) -> Self {
+        Self {
+            settings_store,
+            client: Arc::new(UsageClient::new()),
+            settings: std::sync::Mutex::new(settings),
+        }
+    }
+
+    pub fn snapshot_settings(&self) -> AppSettings {
+        self.settings
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+}
+
+// ---------- 额度查询 ----------
+
+/// 用自解析的 Key 查一次额度。
+#[tauri::command]
+pub async fn fetch_status(state: State<'_, AppState>) -> Result<StatusResult, AppError> {
+    let resolved = apikey::resolve(false).ok_or_else(|| {
+        AppError::configuration("未找到 API Key，点击右上角设置。")
+    })?;
+
+    let snapshot = state.client.get_status(&resolved.key).await?;
+
+    Ok(StatusResult {
+        snapshot,
+        source: resolved.source,
+    })
+}
+
+/// 校验一个待保存的 Key，并返回这次验证拿到的额度。
+/// 前端据此确认 Key 有效后才真正写盘。
+#[tauri::command]
+pub async fn verify_api_key(
+    state: State<'_, AppState>,
+    api_key: String,
+) -> Result<StatusResult, AppError> {
+    let trimmed = api_key.trim();
+    let candidate = if trimmed.is_empty() {
+        // 留空 = 沿用当前解析到的 Key
+        apikey::resolve(false).ok_or_else(|| {
+            AppError::configuration("未找到 API Key。请粘贴一个 OpenCode API Key 后再保存。")
+        })?
+    } else {
+        apikey::ResolvedApiKey {
+            key: trimmed.to_string(),
+            source: "手动输入".to_string(),
+        }
+    };
+
+    let snapshot = state.client.get_status(&candidate.key).await?;
+    Ok(StatusResult {
+        snapshot,
+        source: candidate.source,
+    })
+}
+
+// ---------- Key 管理 ----------
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyInfo {
+    pub has_stored_key: bool,
+    pub source: Option<String>,
+}
+
+/// 只返回来源标签，永远不回传明文。
+#[tauri::command]
+pub fn detect_key(ignore_stored: bool) -> KeyInfo {
+    KeyInfo {
+        has_stored_key: SecretStore::get().is_some(),
+        source: apikey::detect_source(ignore_stored),
+    }
+}
+
+#[tauri::command]
+pub fn save_api_key(api_key: String) -> Result<bool, AppError> {
+    let trimmed = api_key.trim();
+    if trimmed.is_empty() {
+        // 与原实现一致：空白输入是 no-op，绝不能顺手清掉已保存的 Key
+        return Ok(false);
+    }
+
+    Ok(SecretStore::set(trimmed))
+}
+
+#[tauri::command]
+pub fn clear_api_key() -> bool {
+    SecretStore::clear()
+}
+
+// ---------- 设置 ----------
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsPayload {
+    pub settings: AppSettings,
+    pub has_stored_key: bool,
+    pub startup_enabled: bool,
+}
+
+#[tauri::command]
+pub fn load_settings(state: State<'_, AppState>) -> SettingsPayload {
+    SettingsPayload {
+        settings: state.snapshot_settings(),
+        has_stored_key: SecretStore::get().is_some(),
+        startup_enabled: false,
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsUpdate {
+    pub refresh_seconds: i64,
+    pub opacity: f64,
+    pub topmost: bool,
+    pub launch_at_startup: bool,
+}
+
+#[tauri::command]
+pub fn save_settings(
+    state: State<'_, AppState>,
+    update: SettingsUpdate,
+) -> Result<AppSettings, AppError> {
+    let mut settings = state.snapshot_settings();
+    settings.refresh_seconds = update.refresh_seconds;
+    settings.opacity = update.opacity;
+    settings.topmost = update.topmost;
+    settings.launch_at_startup = update.launch_at_startup;
+    settings.normalize();
+
+    state
+        .settings_store
+        .save(&settings)
+        .map_err(|error| AppError::configuration(format!("保存设置失败：{error}")))?;
+
+    if let Ok(mut guard) = state.settings.lock() {
+        *guard = settings.clone();
+    }
+
+    Ok(settings)
+}
+
+// ---------- 窗口几何 ----------
+
+#[tauri::command]
+pub fn persist_window_geometry(window: WebviewWindow, state: State<'_, AppState>) {
+    let Some((left, top, width, height)) = window_state::current_geometry(&window) else {
+        return;
+    };
+
+    let mut settings = state.snapshot_settings();
+    settings.window_left = Some(left);
+    settings.window_top = Some(top);
+    settings.window_width = Some(width);
+    settings.window_height = Some(height);
+
+    let _ = state.settings_store.save(&settings);
+    if let Ok(mut guard) = state.settings.lock() {
+        *guard = settings;
+    }
+}
+
+// ---------- 窗口外观 ----------
+
+/// 设置不透明度。原实现是 Window.Opacity；Tauri 没有 set_opacity，
+/// 所以由前端作用在根元素上，这里只负责持久化。
+#[tauri::command]
+pub fn apply_always_on_top(window: WebviewWindow, enabled: bool) -> Result<(), AppError> {
+    window
+        .set_always_on_top(enabled)
+        .map_err(|error| AppError::new(ErrorKind::Configuration, error.to_string()))
+}
+
+#[tauri::command]
+pub fn open_settings_window(app: tauri::AppHandle) -> Result<(), AppError> {
+    crate::open_settings(&app)
+}
+
+#[tauri::command]
+pub fn hide_main_window(window: WebviewWindow) -> Result<(), AppError> {
+    window
+        .hide()
+        .map_err(|error| AppError::new(ErrorKind::Configuration, error.to_string()))
+}
+
+#[tauri::command]
+pub fn show_main_window(app: tauri::AppHandle) -> Result<(), AppError> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Err(AppError::new(ErrorKind::Configuration, "主窗口不存在。"));
+    };
+
+    window
+        .show()
+        .map_err(|error| AppError::new(ErrorKind::Configuration, error.to_string()))?;
+    let _ = window.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn exit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}

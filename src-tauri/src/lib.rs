@@ -1,0 +1,243 @@
+mod apikey;
+mod ccswitch;
+mod client;
+mod commands;
+mod error;
+mod models;
+mod parser;
+mod secret;
+mod settings;
+mod window_state;
+
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager, RunEvent, WindowEvent};
+
+use commands::AppState;
+use settings::{default_settings_directory, SettingsStore};
+
+/// 设置窗口的标签。主窗口固定叫 "main"（tauri.conf.json 里定义）。
+const SETTINGS_LABEL: &str = "settings";
+
+/// 打开（或聚焦）设置窗口。
+///
+/// 设置窗口用独立 webview 承载 settings.html，对应原 SettingsWindow。
+pub fn open_settings(app: &tauri::AppHandle) -> Result<(), error::AppError> {
+    if let Some(existing) = app.get_webview_window(SETTINGS_LABEL) {
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let builder = tauri::WebviewWindowBuilder::new(
+        app,
+        SETTINGS_LABEL,
+        tauri::WebviewUrl::App("settings.html".into()),
+    )
+    .title("OpenCode Go 设置")
+    .inner_size(424.0, 620.0)
+    .resizable(false)
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .visible(false)
+    .center();
+
+    builder
+        .build()
+        .map_err(|error| {
+            error::AppError::new(error::ErrorKind::Configuration, format!("无法打开设置窗口：{error}"))
+        })?
+        .show()
+        .map_err(|error| {
+            error::AppError::new(error::ErrorKind::Configuration, format!("无法显示设置窗口：{error}"))
+        })?;
+
+    Ok(())
+}
+
+/// 切换主窗口显示状态（托盘菜单与双击图标）。
+fn toggle_main_window(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+
+    match window.is_visible() {
+        Ok(true) => {
+            let _ = window.hide();
+        }
+        _ => {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+}
+
+fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let toggle_item = MenuItem::with_id(app, "toggle", "显示 / 隐藏", true, None::<&str>)?;
+    let refresh_item = MenuItem::with_id(app, "refresh", "立即刷新", true, None::<&str>)?;
+    let settings_item = MenuItem::with_id(app, "settings", "设置…", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let exit_item = MenuItem::with_id(app, "exit", "退出", true, None::<&str>)?;
+
+    let menu = Menu::with_items(
+        app,
+        &[
+            &toggle_item,
+            &refresh_item,
+            &settings_item,
+            &separator,
+            &exit_item,
+        ],
+    )?;
+
+    let mut builder = TrayIconBuilder::with_id("main-tray")
+        .tooltip("OpenCode Go 额度监视器")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "toggle" => toggle_main_window(app),
+            "refresh" => {
+                // 让前端自己触发刷新，保证 UI 忙碌态与请求同步
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.emit("tray-refresh", ());
+                }
+            }
+            "settings" => {
+                let _ = open_settings(app);
+            }
+            "exit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                toggle_main_window(tray.app_handle());
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+
+    // macOS 菜单栏图标用 template 模式，自动适配浅色/深色菜单栏
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon_as_template(true);
+    }
+
+    builder.build(app)?;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let settings_store = SettingsStore::new(default_settings_directory());
+    let (settings, load_failure) = settings_store.load();
+    let state = AppState::new(settings_store, settings);
+
+    let builder = tauri::Builder::default();
+
+    // 单实例插件必须第一个注册：后一个实例会把事件转给已有实例然后退出。
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    }));
+
+    let builder = builder
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![
+            commands::fetch_status,
+            commands::verify_api_key,
+            commands::detect_key,
+            commands::save_api_key,
+            commands::clear_api_key,
+            commands::load_settings,
+            commands::save_settings,
+            commands::persist_window_geometry,
+            commands::apply_always_on_top,
+            commands::open_settings_window,
+            commands::hide_main_window,
+            commands::show_main_window,
+            commands::exit_app,
+        ])
+        .setup(move |app| {
+            let handle = app.handle().clone();
+
+            // macOS：不显示 Dock 图标，等价于原 ShowInTaskbar=False
+            #[cfg(target_os = "macos")]
+            {
+                let _ = handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
+
+            build_tray(&handle)?;
+
+            let window = app
+                .get_webview_window("main")
+                .expect("main 窗口必须由 tauri.conf.json 创建");
+
+            // 恢复窗口位置与外观
+            let state = app.state::<AppState>();
+            let settings = state.snapshot_settings();
+            window_state::restore_position(&window, &settings, 372.0, 236.0);
+            let _ = window.set_always_on_top(settings.topmost);
+
+            // --minimized：开机启动时静默进入托盘
+            let start_minimized = std::env::args()
+                .any(|argument| argument.eq_ignore_ascii_case("--minimized"));
+            if !start_minimized {
+                let _ = window.show();
+            }
+
+            // 设置文件损坏时的提示
+            if let Some(failure) = load_failure {
+                let detail = match failure.backup_path {
+                    Some(path) => {
+                        format!(
+                            "设置文件读取失败，已使用默认设置。\n原设置文件已备份到：\n{}",
+                            path.display()
+                        )
+                    }
+                    None => "设置文件读取失败，已使用默认设置。原设置文件未能备份。".to_string(),
+                };
+                eprintln!("{detail}（原因：{}）", failure.message);
+                let _ = window.emit("settings-load-failure", detail);
+            }
+
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // 关闭主窗口 = 隐藏到托盘，而不是退出（托盘不可用时才真正关闭由
+            // hide_main_window 的返回值保证）。设置窗口直接关闭即可。
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("Tauri 应用启动失败");
+
+    builder.run(|_app, event| {
+        if let RunEvent::ExitRequested { api, .. } = event {
+            // 托盘常驻：窗口全部关闭也不退出进程，只有显式 exit() 才结束
+            api.prevent_exit();
+        }
+    });
+}

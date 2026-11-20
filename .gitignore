@@ -1,9 +1,28 @@
-bin/
-obj/
+# 前端
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/
+
+# 构建产物
+publish/
+artifacts/
+TestResults/
+
+# 编辑器与系统
+.DS_Store
 .vs/
+.vscode/
 *.user
 *.suo
+
+# 本地环境
+.env
+.env.*
 .appdata/
-artifacts/
-publish/
-TestResults/
+
+# ZCode 工具产物
+.zcode/
