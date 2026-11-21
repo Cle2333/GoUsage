@@ -30,7 +30,7 @@ impl std::fmt::Debug for ResolvedApiKey {
 /// `ignore_stored` 用于设置窗口的「清除已保存的 Key」流程。
 pub fn resolve(ignore_stored: bool) -> Option<ResolvedApiKey> {
     if !ignore_stored {
-        if let Some(stored) = SecretStore::get() {
+        if let Some(stored) = SecretStore::default().get() {
             if looks_like_api_key(&stored) {
                 return Some(ResolvedApiKey {
                     key: stored,

@@ -83,12 +83,16 @@ fn toggle_main_window(app: &tauri::AppHandle) {
     }
 }
 
-fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let toggle_item = MenuItem::with_id(app, "toggle", "显示 / 隐藏", true, None::<&str>)?;
-    let refresh_item = MenuItem::with_id(app, "refresh", "立即刷新", true, None::<&str>)?;
-    let settings_item = MenuItem::with_id(app, "settings", "设置…", true, None::<&str>)?;
-    let separator = PredefinedMenuItem::separator(app)?;
-    let exit_item = MenuItem::with_id(app, "exit", "退出", true, None::<&str>)?;
+fn build_tray(app: &tauri::AppHandle) -> Result<(), String> {
+    let menu_error = |error: tauri::Error| error.to_string();
+    let toggle_item = MenuItem::with_id(app, "toggle", "显示 / 隐藏", true, None::<&str>)
+        .map_err(menu_error)?;
+    let refresh_item = MenuItem::with_id(app, "refresh", "立即刷新", true, None::<&str>)
+        .map_err(menu_error)?;
+    let settings_item = MenuItem::with_id(app, "settings", "设置…", true, None::<&str>)
+        .map_err(menu_error)?;
+    let separator = PredefinedMenuItem::separator(app).map_err(menu_error)?;
+    let exit_item = MenuItem::with_id(app, "exit", "退出", true, None::<&str>).map_err(menu_error)?;
 
     let menu = Menu::with_items(
         app,
@@ -99,7 +103,8 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             &separator,
             &exit_item,
         ],
-    )?;
+    )
+    .map_err(menu_error)?;
 
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .tooltip("OpenCode Go 额度监视器")
@@ -133,9 +138,15 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     // macOS 菜单栏图标用 template 模式，自动适配浅色/深色菜单栏
     #[cfg(target_os = "macos")]
     {
-        let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))
-            .expect("内置托盘图标必须可解码");
-        builder = builder.icon(tray_icon).icon_as_template(true);
+        // 不用 expect：图标损坏时应该退化为失败返回，而不是在 setup 里 panic
+        match tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png")) {
+            Ok(tray_icon) => {
+                builder = builder.icon(tray_icon).icon_as_template(true);
+            }
+            Err(error) => {
+                return Err(format!("内置托盘图标无法解码：{error}"));
+            }
+        }
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -146,9 +157,7 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         }
     }
 
-    if let Err(error) = builder.build(app) {
-        eprintln!("托盘图标创建失败：{error}");
-    }
+    builder.build(app).map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -203,7 +212,17 @@ pub fn run() {
                 let _ = handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
             }
 
-            build_tray(&handle)?;
+            // 托盘失败不能只打日志：主窗口 skipTaskbar=true、关闭即隐藏，
+            // 没有托盘时进程会彻底不可达（只能强杀）。这里记录状态，
+            // 让关闭行为退化为「真正关闭」，并把窗口显示出来。
+            let tray_ready = match build_tray(&handle) {
+                Ok(()) => true,
+                Err(error) => {
+                    eprintln!("托盘创建失败，退化为窗口关闭即退出：{error}");
+                    false
+                }
+            };
+            *handle.state::<AppState>().tray_ready.lock().unwrap() = tray_ready;
 
             let window = app
                 .get_webview_window("main")
@@ -215,10 +234,11 @@ pub fn run() {
             window_state::restore_position(&window, &settings, 372.0, 236.0);
             let _ = window.set_always_on_top(settings.topmost);
 
-            // --minimized：开机启动时静默进入托盘
+            // --minimized：开机启动时静默进入托盘。
+            // 托盘不可用时必须显示窗口，否则应用会以不可见状态启动。
             let start_minimized = std::env::args()
                 .any(|argument| argument.eq_ignore_ascii_case("--minimized"));
-            if !start_minimized {
+            if !start_minimized || !state.is_tray_ready() {
                 let _ = window.show();
             }
 
@@ -240,10 +260,18 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // 关闭主窗口 = 隐藏到托盘，而不是退出（托盘不可用时才真正关闭由
-            // hide_main_window 的返回值保证）。设置窗口直接关闭即可。
-            if window.label() == "main" {
-                if let WindowEvent::CloseRequested { api, .. } = event {
+            if window.label() != "main" {
+                return;
+            }
+
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                // 托盘可用时：关闭 = 隐藏到托盘。
+                // 托盘不可用时：真的关闭，否则窗口藏起来就再也叫不出来了。
+                let tray_ready = window
+                    .app_handle()
+                    .state::<AppState>()
+                    .is_tray_ready();
+                if tray_ready {
                     api.prevent_close();
                     let _ = window.hide();
                 }

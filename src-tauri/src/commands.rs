@@ -16,6 +16,9 @@ pub struct AppState {
     pub settings_store: SettingsStore,
     pub client: Arc<UsageClient>,
     pub settings: std::sync::Mutex<AppSettings>,
+    /// 托盘是否创建成功。为 false 时窗口关闭必须真正退出，
+    /// 否则进程会失去唯一入口（窗口隐藏 + 无托盘）。
+    pub tray_ready: std::sync::Mutex<bool>,
 }
 
 impl AppState {
@@ -24,6 +27,7 @@ impl AppState {
             settings_store,
             client: Arc::new(UsageClient::new()),
             settings: std::sync::Mutex::new(settings),
+            tray_ready: std::sync::Mutex::new(false),
         }
     }
 
@@ -32,6 +36,10 @@ impl AppState {
             .lock()
             .map(|guard| guard.clone())
             .unwrap_or_default()
+    }
+
+    pub fn is_tray_ready(&self) -> bool {
+        self.tray_ready.lock().map(|guard| *guard).unwrap_or(false)
     }
 }
 
@@ -54,15 +62,20 @@ pub async fn fetch_status(state: State<'_, AppState>) -> Result<StatusResult, Ap
 
 /// 校验一个待保存的 Key，并返回这次验证拿到的额度。
 /// 前端据此确认 Key 有效后才真正写盘。
+///
+/// `ignore_stored = true` 用于「清除已保存的 Key」流程：此时要验证的是
+/// 清除之后会用的 Key（环境变量 / CC Switch），而不是即将被删掉的那个。
 #[tauri::command]
 pub async fn verify_api_key(
     state: State<'_, AppState>,
     api_key: String,
+    ignore_stored: Option<bool>,
 ) -> Result<StatusResult, AppError> {
+    let ignore_stored = ignore_stored.unwrap_or(false);
     let trimmed = api_key.trim();
     let candidate = if trimmed.is_empty() {
         // 留空 = 沿用当前解析到的 Key
-        apikey::resolve(false).ok_or_else(|| {
+        apikey::resolve(ignore_stored).ok_or_else(|| {
             AppError::configuration("未找到 API Key。请粘贴一个 OpenCode API Key 后再保存。")
         })?
     } else {
@@ -92,7 +105,7 @@ pub struct KeyInfo {
 #[tauri::command]
 pub fn detect_key(ignore_stored: bool) -> KeyInfo {
     KeyInfo {
-        has_stored_key: SecretStore::get().is_some(),
+        has_stored_key: SecretStore::default().get().is_some(),
         source: apikey::detect_source(ignore_stored),
     }
 }
@@ -105,12 +118,12 @@ pub fn save_api_key(api_key: String) -> Result<bool, AppError> {
         return Ok(false);
     }
 
-    Ok(SecretStore::set(trimmed))
+    Ok(SecretStore::default().set(trimmed))
 }
 
 #[tauri::command]
 pub fn clear_api_key() -> bool {
-    SecretStore::clear()
+    SecretStore::default().clear()
 }
 
 // ---------- 设置 ----------
@@ -127,7 +140,7 @@ pub struct SettingsPayload {
 pub fn load_settings(state: State<'_, AppState>) -> SettingsPayload {
     SettingsPayload {
         settings: state.snapshot_settings(),
-        has_stored_key: SecretStore::get().is_some(),
+        has_stored_key: SecretStore::default().get().is_some(),
         startup_enabled: false,
     }
 }
@@ -194,8 +207,11 @@ pub fn apply_always_on_top(window: WebviewWindow, enabled: bool) -> Result<(), A
         .set_always_on_top(enabled)
         .map_err(|error| AppError::new(ErrorKind::Configuration, error.to_string()))?;
 
-    if let Some(settings_window) = window.app_handle().get_webview_window("settings") {
-        let _ = settings_window.set_always_on_top(enabled);
+    // 设置窗跟随主窗口的置顶状态；失败不影响主窗口已生效的结果
+    if let Some(settings_window) = window.app_handle().get_webview_window(crate::SETTINGS_LABEL) {
+        if let Err(error) = settings_window.set_always_on_top(enabled) {
+            eprintln!("同步设置窗置顶失败：{error}");
+        }
     }
 
     Ok(())
@@ -206,8 +222,19 @@ pub fn open_settings_window(app: tauri::AppHandle) -> Result<(), AppError> {
     crate::open_settings(&app)
 }
 
+/// 隐藏主窗口。托盘不可用时不能隐藏——那会让应用失去所有入口。
 #[tauri::command]
-pub fn hide_main_window(window: WebviewWindow) -> Result<(), AppError> {
+pub fn hide_main_window(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    if !state.is_tray_ready() {
+        return Err(AppError::new(
+            ErrorKind::Configuration,
+            "系统托盘不可用，窗口保持显示。",
+        ));
+    }
+
     window
         .hide()
         .map_err(|error| AppError::new(ErrorKind::Configuration, error.to_string()))

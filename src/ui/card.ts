@@ -8,8 +8,6 @@ import type { StatusResult, UsageWindow } from "../lib/backend.ts";
 import { icon } from "./icons.ts";
 
 export interface MeterRefs {
-  root: HTMLElement;
-  label: HTMLElement;
   reset: HTMLElement;
   percent: HTMLElement;
   bar: HTMLElement;
@@ -20,7 +18,6 @@ export interface MeterRefs {
 
 export interface CardRefs {
   root: HTMLElement;
-  card: HTMLElement;
   plan: HTMLElement;
   statusDot: HTMLElement;
   footer: HTMLElement;
@@ -86,7 +83,6 @@ export function createCard(): CardRefs {
 
   return {
     root,
-    card: root,
     plan: root.querySelector<HTMLElement>("#plan")!,
     statusDot: root.querySelector<HTMLElement>("#status-dot")!,
     footer: root.querySelector<HTMLElement>("#footer")!,
@@ -110,8 +106,6 @@ function createMeter(container: HTMLElement, label: string, index: number): Mete
   container.appendChild(root);
 
   return {
-    root,
-    label: root.querySelector<HTMLElement>(".meter-label")!,
     reset: root.querySelector<HTMLElement>(".meter-reset")!,
     percent: root.querySelector<HTMLElement>(".meter-percent")!,
     bar: root.querySelector<HTMLElement>(".bar")!,
@@ -132,26 +126,31 @@ export function applySnapshot(refs: CardRefs, result: StatusResult): void {
   updateCountdowns(refs);
 }
 
-function applyWindow(meter: MeterRefs, window: UsageWindow, label: string): void {
-  meter.hasUsage = window.usedMicroCents > 0;
-  meter.resetsAt = window.resetsAt;
+function applyWindow(
+  meter: MeterRefs,
+  usageWindow: UsageWindow,
+  label: string,
+): void {
+  meter.hasUsage = usageWindow.usedMicroCents > 0;
+  meter.resetsAt = usageWindow.resetsAt;
 
-  meter.percent.textContent = percentText(window.usedPercent, meter.hasUsage);
-  meter.reset.textContent = resetText(window.resetsAt, new Date());
+  meter.percent.textContent = percentText(usageWindow.usedPercent, meter.hasUsage);
+  meter.reset.textContent = resetText(usageWindow.resetsAt, new Date());
 
-  // 原 UsageBar：填充宽度取 max(高度, 宽度 * 比例)，保证极小比例也看得见
-  const trackWidth = meter.bar.clientWidth || 300;
-  const trackHeight = meter.bar.clientHeight || 6;
-  const fillWidth = Math.min(
-    trackWidth,
-    Math.max(trackHeight, trackWidth * window.usedFraction),
-  );
-  meter.fill.style.width = `${fillWidth}px`;
-  meter.fill.style.background = `var(--${fillColor(window.usedPercent)})`;
+  // 用百分比宽度而不是像素：窗口缩放时浏览器会自己重排，
+  // 不会像写死 px 那样留到下次刷新（最长 5 分钟）才更新。
+  if (usageWindow.usedFraction <= 0) {
+    // 原 UsageBar 在 fraction <= 0 时直接 return，不画任何填充
+    meter.fill.style.width = "0%";
+  } else {
+    // 保证极小比例也有约 1 个轨道高度的可见宽度
+    meter.fill.style.width = `max(${(usageWindow.usedFraction * 100).toFixed(2)}%, var(--bar-height, 6px))`;
+  }
+  meter.fill.style.background = `var(--${fillColor(usageWindow.usedPercent)})`;
 
   const tooltip =
-    `${label}：已用 $${money(window.usedUsd)} / $${money(window.limitUsd)}` +
-    `\n剩余 $${money(window.remainingUsd)}`;
+    `${label}：已用 $${money(usageWindow.usedUsd)} / $${money(usageWindow.limitUsd)}` +
+    `\n剩余 $${money(usageWindow.remainingUsd)}`;
   meter.percent.title = tooltip;
   meter.reset.title = tooltip;
   meter.bar.title = tooltip;
@@ -170,12 +169,19 @@ export function showSuccess(refs: CardRefs, result: StatusResult): void {
   refs.statusDot.style.background = "var(--accent)";
   refs.footer.classList.remove("error");
   refs.footer.style.color = "";
+
   const fetched = new Date(result.fetchedAt);
-  const time = Number.isNaN(fetched.getTime())
-    ? "刚刚"
-    : fetched.toLocaleTimeString("zh-CN", { hour12: false });
+  const valid = !Number.isNaN(fetched.getTime());
+  // 页脚与提示用同一份格式化结果，避免一处 "刚刚"、一处 "Invalid Date"
+  const time = valid
+    ? fetched.toLocaleTimeString("zh-CN", { hour12: false })
+    : "刚刚";
+  const detail = valid
+    ? fetched.toLocaleString("zh-CN", { hour12: false })
+    : "未知时间";
+
   refs.footer.textContent = `更新于 ${time} · ${result.source}`;
-  refs.footer.title = `数据来源：${result.source}\n上次刷新：${fetched.toLocaleString("zh-CN", { hour12: false })}`;
+  refs.footer.title = `数据来源：${result.source}\n上次刷新：${detail}`;
 }
 
 /** 失败状态：状态点变红、页脚显示中文错误文案。 */
@@ -197,5 +203,5 @@ export function setBusy(refs: CardRefs, busy: boolean): void {
 
 /** 应用窗口不透明度（原 Window.Opacity 的等价物）。 */
 export function applyOpacity(refs: CardRefs, opacity: number): void {
-  refs.card.style.setProperty("--window-opacity", String(opacity));
+  refs.root.style.setProperty("--window-opacity", String(opacity));
 }

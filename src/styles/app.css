@@ -240,7 +240,9 @@ textarea {
 
 .bar {
   position: relative;
-  height: 6px;
+  /* 轨道高度同时作为填充的最小可见宽度，见 card.ts 的 applyWindow */
+  --bar-height: 6px;
+  height: var(--bar-height);
   margin-top: 8px;
   border-radius: 3px;
   background: var(--track);
@@ -545,8 +547,9 @@ textarea {
   justify-content: space-between;
 }
 
-/* 第二组滑块（窗口不透明度）上方留出与前一组提示文字的分隔 */
-.slider-head + .slider + .slider-head,
+/* 第二组滑块（窗口不透明度）上方留出与前一组提示文字的分隔。
+   实际兄弟顺序是 .slider-head → input.slider → .field-hint → .slider-head，
+   所以只有 .field-hint + .slider-head 能命中。 */
 .field-hint + .slider-head {
   margin-top: 18px;
 }

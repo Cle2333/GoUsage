@@ -2,8 +2,12 @@
 """生成应用图标与托盘图标。
 
 纯标准库实现，输出 RGBA PNG：
-  app-icon.png   1024x1024，深色圆底 + 绿色弧线与圆点（复刻原 App.xaml 的 `>_` 与 CreateTrayIcon 图形）
-  tray.png       64x64，单色白色弧线，供 macOS template 图标使用
+  assets/app-icon.png        1024x1024，深色圆底 + 绿色弧线与圆点，
+                             作为 `npx tauri icon` 的输入
+  assets/tray.png            128x128，纯黑 + alpha，供 macOS 菜单栏 template 图标
+  src-tauri/icons/tray.png   同上，应用通过 include_bytes! 内嵌的就是这份
+
+托盘图标直接写进 src-tauri/icons/，不需要再手工复制。
 
 用法：python3 scripts/make-icons.py
 """
@@ -174,9 +178,20 @@ def draw_tray_icon(size=128):
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parent.parent
-    out = root / "assets"
-    out.mkdir(exist_ok=True)
-    draw_app_icon().to_png(out / "app-icon.png")
-    draw_tray_icon().to_png(out / "tray.png")
-    print(f"已生成 {out / 'app-icon.png'}")
-    print(f"已生成 {out / 'tray.png'}")
+    assets = root / "assets"
+    icons = root / "src-tauri" / "icons"
+    assets.mkdir(exist_ok=True)
+    icons.mkdir(parents=True, exist_ok=True)
+
+    app_icon = assets / "app-icon.png"
+    tray_assets = assets / "tray.png"
+    tray_app = icons / "tray.png"
+
+    draw_app_icon().to_png(app_icon)
+    tray = draw_tray_icon()
+    tray.to_png(tray_assets)
+    # 应用内嵌的是 src-tauri/icons/tray.png，这里一并写出，避免两处不同步
+    tray.to_png(tray_app)
+
+    for path in (app_icon, tray_assets, tray_app):
+        print(f"已生成 {path}")

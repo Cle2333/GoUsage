@@ -66,6 +66,18 @@ npm run tauri build
 
 - macOS：`macos/OpenCode Go Monitor.app`、`dmg/`
 - Windows：`msi/`、`nsis/`
+- Linux：`appimage/`、`deb/`
+
+### 自动发布
+
+打 tag 会触发 `.github/workflows/release.yml`，在 macOS（arm64 + x64）、Windows、Linux 上并行构建，并创建 draft release：
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+工作流先跑测试（`cargo test` + `vitest` + `tsc`），失败就不打包。
 
 ## 操作
 

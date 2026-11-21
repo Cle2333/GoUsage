@@ -46,7 +46,9 @@ def read_png(path):
         line = bytearray(raw[offset : offset + stride])
         offset += stride
 
-        if filter_type == 1:  # Sub
+        if filter_type == 0:  # None：原始字节，无需还原
+            pass
+        elif filter_type == 1:  # Sub
             for i in range(channels, stride):
                 line[i] = (line[i] + line[i - channels]) & 0xFF
         elif filter_type == 2:  # Up
@@ -65,6 +67,10 @@ def read_png(path):
                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
                 predictor = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
                 line[i] = (line[i] + predictor) & 0xFF
+        else:
+            # 未知 filter 会被静默当成 0 处理，采样结果就错了。
+            # 这是个验证像素的工具，宁可报错也不能给错数。
+            raise SystemExit(f"不支持的扫描行 filter 类型：{filter_type}")
 
         pixels.append(line)
         previous = line
@@ -80,13 +86,26 @@ def sample(pixels, channels, x, y):
     return (*row[base : base + 3], 255)
 
 
+def usage_and_exit() -> None:
+    print("用法：python3 -I pngsample.py <png> <x1,y1> [x2,y2 ...]", file=sys.stderr)
+    raise SystemExit(2)
+
+
 if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        usage_and_exit()
+
     path = sys.argv[1]
     width, height, channels, pixels = read_png(path)
     print(f"尺寸 {width}x{height} 通道={channels}")
     for spec in sys.argv[2:]:
-        x_text, y_text = spec.split(",")
-        x, y = int(x_text), int(y_text)
+        parts = spec.split(",")
+        if len(parts) != 2:
+            usage_and_exit()
+        try:
+            x, y = int(parts[0]), int(parts[1])
+        except ValueError:
+            usage_and_exit()
         if not (0 <= x < width and 0 <= y < height):
             print(f"  ({x},{y}) 越界")
             continue

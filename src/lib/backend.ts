@@ -88,10 +88,14 @@ export function toAppError(error: unknown): AppError {
  * 界面自检模式：`VITE_MOCK=1` 时前端完全跑假数据，
  * 用于在浏览器里调样式（此时没有 Tauri 运行时）。
  * 通过动态 import 引入，生产构建不会打包 mock.ts。
+ *
+ * 必须用点号访问：Vite 只替换 `import.meta.env.VITE_MOCK` 这种字面量成员表达式，
+ * 方括号写法会在构建期保留成运行时取值，导致无法被静态裁剪。
  */
-const useMock = import.meta.env["VITE_MOCK"] === "1";
+const useMock = import.meta.env.VITE_MOCK === "1";
 
-const MOCK_SETTINGS: AppSettings = {
+/** 自检模式下可变的设置副本，模拟真实持久化（否则保存后立刻被重置）。 */
+const mockSettings: AppSettings = {
   windowLeft: null,
   windowTop: null,
   windowWidth: null,
@@ -102,10 +106,26 @@ const MOCK_SETTINGS: AppSettings = {
   launchAtStartup: false,
 };
 
-async function mockModule(): Promise<{ mockStatus: () => StatusResult }> {
+/** 自检模式下的可变状态，让「保存后立刻重读」这类流程看起来是真的。 */
+let mockHasStoredKey = false;
+let mockStartupEnabled = false;
+
+interface MockModule {
+  mockStatus: () => StatusResult;
+}
+
+async function mockModule(): Promise<MockModule> {
   // 用变量拼路径，避免 Vite 静态分析把这个模块打进生产包
   const path = "./mock.ts";
-  return import(/* @vite-ignore */ path);
+  try {
+    return await import(/* @vite-ignore */ path);
+  } catch (error) {
+    // 别让原始 TypeError 穿透：外部只认 AppError 的形状
+    throw {
+      kind: "server",
+      message: `界面自检模块加载失败（VITE_MOCK=1）：${String(error)}`,
+    } satisfies AppError;
+  }
 }
 
 export const backend = {
@@ -115,39 +135,50 @@ export const backend = {
     }
     return invoke<StatusResult>("fetch_status");
   },
-  verifyApiKey: async (apiKey: string): Promise<StatusResult> => {
+  verifyApiKey: async (apiKey: string, ignoreStored = false): Promise<StatusResult> => {
     if (useMock) {
       return (await mockModule()).mockStatus();
     }
-    return invoke<StatusResult>("verify_api_key", { apiKey });
+    return invoke<StatusResult>("verify_api_key", { apiKey, ignoreStored });
   },
   detectKey: async (ignoreStored: boolean): Promise<KeyInfo> => {
     if (useMock) {
-      return { hasStoredKey: false, source: "环境变量" };
+      return {
+        hasStoredKey: mockHasStoredKey,
+        source: ignoreStored ? "环境变量" : mockHasStoredKey ? "已保存的设置" : "环境变量",
+      };
     }
     return invoke<KeyInfo>("detect_key", { ignoreStored });
   },
   saveApiKey: async (apiKey: string): Promise<boolean> => {
     if (useMock) {
+      mockHasStoredKey = apiKey.trim().length > 0;
       return true;
     }
     return invoke<boolean>("save_api_key", { apiKey });
   },
   clearApiKey: async (): Promise<boolean> => {
     if (useMock) {
+      mockHasStoredKey = false;
       return true;
     }
     return invoke<boolean>("clear_api_key");
   },
   loadSettings: async (): Promise<SettingsPayload> => {
     if (useMock) {
-      return { settings: MOCK_SETTINGS, hasStoredKey: false, startupEnabled: false };
+      // 返回副本，避免调用方改到共享对象
+      return {
+        settings: { ...mockSettings },
+        hasStoredKey: mockHasStoredKey,
+        startupEnabled: mockStartupEnabled,
+      };
     }
     return invoke<SettingsPayload>("load_settings");
   },
   saveSettings: async (update: SettingsUpdate): Promise<AppSettings> => {
     if (useMock) {
-      return { ...MOCK_SETTINGS, ...update };
+      Object.assign(mockSettings, update);
+      return { ...mockSettings };
     }
     return invoke<AppSettings>("save_settings", { update });
   },

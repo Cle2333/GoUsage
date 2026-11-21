@@ -11,7 +11,9 @@ npm run tauri dev               # 跑应用
 
 - Rust 工具链装了但不在默认 PATH，命令前加 `export PATH="$HOME/.cargo/bin:$PATH"`。
 - 国内网络下 rustup 与 cargo 需要走镜像（USTC / rsproxy），否则 `static.rust-lang.org` 只有几百字节每秒。
-- `cargo test` 要能重复跑：测试不能复用生产钥匙串条目（`OpenCodeGoMonitor` / `api-key`），否则会删掉用户真实保存的 Key。用 `OpenCodeGoMonitor-tests` 之类的独立条目。
+- `cargo test` 要能重复跑：测试不能复用生产钥匙串条目（`OpenCodeGoMonitor` / `api-key`），否则会删掉用户真实保存的 Key。用 `OpenCodeGoMonitor-tests` 之类的独立条目（`SecretStore::with_names`）。
+- 测试前先确认没有已安装版本在后台运行（`~/Applications/OpenCode Go Monitor.app --minimized`）。单实例插件会让新进程立即退出，看起来像启动失败。
+- `npm run icons` 会同时写 `assets/tray.png` 和 `src-tauri/icons/tray.png`，不要手工复制。
 
 ## 窗口尺寸
 
@@ -41,6 +43,8 @@ npm run tauri dev               # 跑应用
 - 窗口阴影用 CSS `box-shadow`，`tauri.conf.json` 里 `shadow: false`；原生矩形阴影配圆角卡片会露出直角。
 - 窗口不透明度作用在 `.card` 的 CSS `opacity` 上（Tauri 没有 `set_opacity`）。
 - 设置窗跟随主窗口的置顶状态，不要固定 `always_on_top(true)`，否则它会长期压在其他应用之上。
+- 托盘创建失败时**不能只打日志**：主窗口 `skipTaskbar` + 关闭即隐藏会让进程彻底不可达。`AppState.tray_ready` 记录托盘状态，关闭处理器与 `hide_main_window` 都依赖它退化。
+- 窗口几何要在 `onMoved`/`onResized` 里防抖保存。**不能用 `beforeunload`**：关闭走的是 `prevent_close` + `hide()`，页面不会卸载。
 
 ## 数据与密钥
 
@@ -54,9 +58,13 @@ npm run tauri dev               # 跑应用
 
 ## 前端
 
-- 不要在模块顶层调用 `getCurrentWindow()` 等 Tauri API：浏览器里跑会直接抛错，页面白屏。放进函数里并 `catch`。
+- 不要在模块顶层调用 `getCurrentWindow()` 等 Tauri API：浏览器里跑会直接抛错，页面白屏。放进函数里并 `catch`；需要无条件调用的地方先用 `isTauriRuntime()` 判断。
+- 事件监听要在第一次 `await refresh()` **之前**注册。Tauri 事件不缓冲，放在 await 之后会漏掉启动期间的 `settings-changed` / `tray-refresh`。
+- 进度条用百分比宽度（`max(x%, var(--bar-height))`），不要写死像素：窗口缩放时浏览器会自动重排。`usedFraction <= 0` 时必须设 `0%`，原实现就是直接 return 不画。
 - 事件监听、命令调用失败都要 `catch`，保证非 Tauri 环境（浏览器调样式）也能渲染。
 - mock 数据在 `src/lib/mock.ts`，只在 `VITE_MOCK=1` 时通过变量路径动态导入；不要写成字面量 `import("./mock.ts")`，否则会被打进生产包。
+- 环境变量必须用点号访问 `import.meta.env.VITE_MOCK`：方括号写法 `["VITE_MOCK"]` 会阻断 Vite 的构建期替换。
+- mock 只能在 `vite dev` 下用，`vite build` 产物里没有 `mock.ts`（`@vite-ignore` 的必然结果）。用浏览器验证界面要起 dev server。
 
 ## 原 .NET 实现
 
