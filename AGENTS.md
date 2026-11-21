@@ -58,6 +58,12 @@ npm run tauri dev               # 跑应用
 - 事件监听、命令调用失败都要 `catch`，保证非 Tauri 环境（浏览器调样式）也能渲染。
 - mock 数据在 `src/lib/mock.ts`，只在 `VITE_MOCK=1` 时通过变量路径动态导入；不要写成字面量 `import("./mock.ts")`，否则会被打进生产包。
 
-## legacy/
+## 原 .NET 实现
 
-`legacy/` 是原来的 .NET 8 + WPF 实现，只作对照参考，不参与构建。改动新实现前可以先对照这边的行为，但不要在这里提交修复。
+原来的 .NET 8 + WPF 实现放在 `dotnet-wpf` 分支（分支头 `44eaa73`），master 上不含 C# 代码。需要对照旧行为时切过去看：
+
+```bash
+git show dotnet-wpf:src/OpenCodeGoMonitor.Core/Services/GoStatusParser.cs
+```
+
+不要在这里提交对旧实现的修复；新实现的行为以 master 上的 `cargo test` / `npm test` 为准。

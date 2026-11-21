@@ -121,8 +121,14 @@ src-tauri/src/           Rust 后端
   secret.rs              系统凭据库封装
   window_state.rs        窗口位置恢复与尺寸夹取
   commands.rs            暴露给前端的命令
-legacy/                  原 .NET 8 + WPF 实现，保留供对照
 scripts/make-icons.py    生成应用图标与托盘图标
+```
+
+原 .NET 8 + WPF 实现保留在 `dotnet-wpf` 分支，master 不含 C# 代码：
+
+```bash
+git show dotnet-wpf:README.md          # 旧版说明
+git log --oneline dotnet-wpf           # 旧版历史
 ```
 
 ## 已知限制

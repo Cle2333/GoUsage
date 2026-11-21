@@ -7,7 +7,7 @@ export default defineConfig({
     port: 1420,
     strictPort: true,
     watch: {
-      ignored: ["**/src-tauri/**", "**/legacy/**"],
+      ignored: ["**/src-tauri/**"],
     },
   },
   build: {
