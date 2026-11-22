@@ -74,7 +74,7 @@ pub async fn fetch_status(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<StatusResult, AppError> {
-    let resolved = apikey::resolve(false).ok_or_else(|| {
+    let resolved = apikey::resolve(&state, false).ok_or_else(|| {
         AppError::configuration("未找到 API Key，点击右上角设置。")
     })?;
 
@@ -105,7 +105,7 @@ pub async fn verify_api_key(
     let trimmed = api_key.trim();
     let candidate = if trimmed.is_empty() {
         // 留空 = 沿用当前解析到的 Key
-        apikey::resolve(ignore_stored).ok_or_else(|| {
+        apikey::resolve(&state, ignore_stored).ok_or_else(|| {
             AppError::configuration("未找到 API Key。请粘贴一个 OpenCode API Key 后再保存。")
         })?
     } else {
@@ -133,27 +133,30 @@ pub struct KeyInfo {
 
 /// 只返回来源标签，永远不回传明文。
 #[tauri::command]
-pub fn detect_key(ignore_stored: bool) -> KeyInfo {
+pub fn detect_key(state: State<'_, AppState>, ignore_stored: bool) -> KeyInfo {
+    let directory = state.settings_store.directory();
     KeyInfo {
-        has_stored_key: SecretStore::default().get().is_some(),
-        source: apikey::detect_source(ignore_stored),
+        has_stored_key: SecretStore::new(directory).get().is_some(),
+        source: apikey::detect_source(&state, ignore_stored),
     }
 }
 
 #[tauri::command]
-pub fn save_api_key(api_key: String) -> Result<bool, AppError> {
+pub fn save_api_key(state: State<'_, AppState>, api_key: String) -> Result<bool, AppError> {
     let trimmed = api_key.trim();
     if trimmed.is_empty() {
         // 与原实现一致：空白输入是 no-op，绝不能顺手清掉已保存的 Key
         return Ok(false);
     }
 
-    Ok(SecretStore::default().set(trimmed))
+    let directory = state.settings_store.directory();
+    Ok(SecretStore::new(directory).set(trimmed))
 }
 
 #[tauri::command]
-pub fn clear_api_key() -> bool {
-    SecretStore::default().clear()
+pub fn clear_api_key(state: State<'_, AppState>) -> bool {
+    let directory = state.settings_store.directory();
+    SecretStore::new(directory).clear()
 }
 
 // ---------- 设置 ----------
@@ -170,7 +173,9 @@ pub struct SettingsPayload {
 pub fn load_settings(state: State<'_, AppState>) -> SettingsPayload {
     SettingsPayload {
         settings: state.snapshot_settings(),
-        has_stored_key: SecretStore::default().get().is_some(),
+        has_stored_key: SecretStore::new(state.settings_store.directory())
+            .get()
+            .is_some(),
         startup_enabled: false,
     }
 }

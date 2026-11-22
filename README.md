@@ -12,7 +12,7 @@
 - 记住窗口位置和尺寸。
 - 支持窗口不透明度、开机启动和托盘菜单。
 - **默认不置顶**，需要时可在设置里开启「始终显示在最上层」。
-- API Key 只保存在本机，使用系统凭据库加密（macOS 钥匙串 / Windows 凭据管理器）。
+- API Key 只保存在本机，明文存于设置目录，文件权限 0600（仅当前用户可读）。
 
 ## 数据来源
 
@@ -28,7 +28,7 @@ Authorization: Bearer <API Key>
 
 ## Key 读取顺序
 
-1. 系统凭据库中保存的 Key。
+1. 本机保存的 Key。
 2. 环境变量 `OPENCODE_GO_API_KEY`。
 3. CC Switch 数据库 `~/.cc-switch/cc-switch.db` 中的 OpenCode 配置。
 
@@ -98,7 +98,9 @@ macOS   ~/Library/Application Support/ai.opencode.gomonitor/settings.json
 Windows %APPDATA%\OpenCodeGoMonitor\settings.json
 ```
 
-Key 存在系统凭据库里（服务名 `OpenCodeGoMonitor`），**不写入设置文件**、不进日志、不进前端。数据请求只发送到 `opencode.ai`。
+Key 明文存在设置目录下的 `api-key.txt`，权限 `0600`（仅当前用户可读写）。它不写入 `settings.json`、不进日志、不进前端。数据请求只发送到 `opencode.ai`。
+
+之所以不用 macOS 钥匙串：钥匙串会在每次访问时弹授权框，无人应答就永久阻塞，把整个 UI 冻死。这个 Key 只是额度查询凭证，明文 + 0600 的取舍更符合实际使用。
 
 如果设置文件损坏，程序会在启动时提示，并把原文件备份为同目录下的 `settings.json.corrupt-时间戳`，然后使用默认设置启动。
 
@@ -130,7 +132,7 @@ src-tauri/src/           Rust 后端
   apikey.rs              Key 解析顺序
   ccswitch.rs            读 CC Switch 的 SQLite 库
   settings.rs            设置读写与损坏备份
-  secret.rs              系统凭据库封装
+  secret.rs              API Key 的本地文件存储
   window_state.rs        窗口位置恢复与尺寸夹取
   commands.rs            暴露给前端的命令
 scripts/make-icons.py    生成应用图标与托盘图标
@@ -147,7 +149,7 @@ git log --oneline dotnet-wpf           # 旧版历史
 
 - 需要能访问 `opencode.ai`；被代理或防火墙拦截时卡片会显示连接失败。
 - 额度接口由 OpenCode 提供，字段或地址变化后需要同步调整 `parser.rs`。
-- **不迁移旧版的 DPAPI 密文**：原版把加密 Key 存在 `settings.json` 的 `protectedApiKey` 字段里，新版改用系统凭据库，不读取该字段。多数情况下 Key 会从环境变量或 CC Switch 自动找回；否则需在设置里重填一次。
+- **不迁移旧版的 DPAPI 密文**：原版把加密 Key 存在 `settings.json` 的 `protectedApiKey` 字段里，新版不读取该字段。Key 会从环境变量或 CC Switch 自动找回；否则需在设置里重填一次。
 - Windows 侧代码未在 Windows 上编译验证过（开发环境为 macOS），首次在 Windows 构建时如遇依赖版本问题需微调。
 - 窗口不透明度通过根元素 CSS 实现，视觉结果与原版 `Window.Opacity` 一致，但技术上不是同一个 API。
 - `npm run tauri dev` 下无法注册开机启动项（没有打包的 app bundle），构建成应用后才生效。

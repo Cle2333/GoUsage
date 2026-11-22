@@ -31,16 +31,6 @@ url = "2"
 # 读 CC Switch 的 SQLite 库。bundled 自带 SQLite 源码，不依赖系统库。
 rusqlite = { version = "0.43", features = ["bundled"] }
 
-# Key 加密存储。3.x 的后端按 Cargo 条件依赖自动选：
-# macOS 走 Security.framework（钥匙串），Windows 走 Credential Manager，
-# Linux 走 Secret Service（D-Bus，需要系统有 libsecret 提供者）。
-keyring = { version = "3.6", default-features = false, features = [
-    "apple-native",
-    "windows-native",
-    "sync-secret-service",
-    "crypto-rust",
-] }
-
 chrono = { version = "0.4", features = ["serde"] }
 directories = "6"
 

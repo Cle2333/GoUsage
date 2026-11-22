@@ -10,7 +10,8 @@ pub const MAX_OPACITY: f64 = 1.0;
 
 /// 与 legacy/.../Settings/AppSettings.cs 字段一一对应。
 ///
-/// `protectedApiKey` 不再存在：Key 改存系统钥匙串，配置文件里只留 UI 偏好。
+/// Key 不存在这里：它单独存同目录下的 `api-key.txt`（权限 0600），
+/// 这样设置文件损坏重建时也不会把 Key 一起丢掉。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -82,6 +83,11 @@ impl SettingsStore {
 
     pub fn file_path(&self) -> PathBuf {
         self.directory.join("settings.json")
+    }
+
+    /// 设置目录。API Key 文件也放在这里。
+    pub fn directory(&self) -> &std::path::Path {
+        &self.directory
     }
 
     /// 返回设置与读取错误（若有）。错误只用于提示，不影响启动。

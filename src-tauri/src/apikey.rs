@@ -23,14 +23,15 @@ impl std::fmt::Debug for ResolvedApiKey {
 }
 
 /// Key 解析顺序，与 ApiKeyResolver.Resolve 完全一致：
-/// 1. 已保存到系统凭据库的 Key
+/// 1. 本机保存的 Key（`api-key.txt`）
 /// 2. 环境变量 `OPENCODE_GO_API_KEY`
 /// 3. CC Switch 数据库
 ///
 /// `ignore_stored` 用于设置窗口的「清除已保存的 Key」流程。
-pub fn resolve(ignore_stored: bool) -> Option<ResolvedApiKey> {
+pub fn resolve(state: &crate::commands::AppState, ignore_stored: bool) -> Option<ResolvedApiKey> {
     if !ignore_stored {
-        if let Some(stored) = SecretStore::default().get() {
+        let directory = state.settings_store.directory();
+        if let Some(stored) = SecretStore::new(directory).get() {
             if looks_like_api_key(&stored) {
                 return Some(ResolvedApiKey {
                     key: stored,
@@ -65,8 +66,11 @@ pub fn resolve(ignore_stored: bool) -> Option<ResolvedApiKey> {
 }
 
 /// 只返回来源标签，不返回明文 —— 供设置窗展示「自动读取：…」。
-pub fn detect_source(ignore_stored: bool) -> Option<String> {
-    resolve(ignore_stored).map(|resolved| resolved.source)
+pub fn detect_source(
+    state: &crate::commands::AppState,
+    ignore_stored: bool,
+) -> Option<String> {
+    resolve(state, ignore_stored).map(|resolved| resolved.source)
 }
 
 #[cfg(test)]

@@ -117,7 +117,7 @@ function buildMarkup(): void {
     <div class="settings-scroll">
       <div class="section-label">数据源</div>
       <p class="section-hint">
-        Key 仅保存在本机，使用系统凭据库加密（macOS 钥匙串 / Windows 凭据管理器）。
+        Key 以明文保存在本机设置目录（文件权限仅当前用户可读）。
         留空时会自动从 CC Switch 或环境变量读取。
       </p>
 
@@ -343,12 +343,12 @@ async function save(): Promise<void> {
     return;
   }
 
-  // 2. 落到本机存储。凭据库可能不可用，返回值必须检查。
+  // 2. 落到本机存储，写失败要如实告知。
   try {
     if (typedKey.length > 0) {
       const stored = await backend.saveApiKey(typedKey);
       if (!stored) {
-        setMessage("无法写入系统凭据库，Key 未保存。", true);
+        setMessage("无法保存 Key，请检查设置目录的写入权限。", true);
         setBusy(false);
         return;
       }
@@ -357,7 +357,7 @@ async function save(): Promise<void> {
     } else if (shouldClearStored) {
       const cleared = await backend.clearApiKey();
       if (!cleared) {
-        setMessage("无法从系统凭据库删除 Key。", true);
+        setMessage("无法删除已保存的 Key。", true);
         setBusy(false);
         return;
       }

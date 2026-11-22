@@ -11,7 +11,7 @@ npm run tauri dev               # 跑应用
 
 - Rust 工具链装了但不在默认 PATH，命令前加 `export PATH="$HOME/.cargo/bin:$PATH"`。
 - 国内网络下 rustup 与 cargo 需要走镜像（USTC / rsproxy），否则 `static.rust-lang.org` 只有几百字节每秒。
-- `cargo test` 要能重复跑：测试不能复用生产钥匙串条目（`OpenCodeGoMonitor` / `api-key`），否则会删掉用户真实保存的 Key。用 `OpenCodeGoMonitor-tests` 之类的独立条目（`SecretStore::with_names`）。
+- `cargo test` 要能重复跑：涉及 Key 存储的用例必须用 `TempDir`，绝不能读写真实的设置目录。
 - 测试前先确认没有已安装版本在后台运行（`~/Applications/OpenCode Go Monitor.app --minimized`）。单实例插件会让新进程立即退出，看起来像启动失败。
 - `npm run icons` 会同时写 `assets/tray.png` 和 `src-tauri/icons/tray.png`，不要手工复制。
 
@@ -49,8 +49,8 @@ npm run tauri dev               # 跑应用
 
 ## 数据与密钥
 
-- Key 读取顺序：系统凭据库 → `OPENCODE_GO_API_KEY` → CC Switch 数据库。
-- 凭据库访问必须有超时 + 熔断：macOS 的钥匙串授权框无人应答时调用会永久阻塞，把整个 UI 一起冻住。`secret.rs` 每次访问限时 2 秒，连续 3 次失败后本次运行内直接跳过（`is_circuit_open`），退化为从环境变量 / CC Switch 找 Key。
+- Key 读取顺序：本地 `api-key.txt` → `OPENCODE_GO_API_KEY` → CC Switch 数据库。
+- **不要引入任何系统凭据库**（macOS 钥匙串 / Windows 凭据管理器 / Secret Service）。钥匙串授权框无人应答时会永久阻塞调用，把整个 UI 一起冻死——实测锁屏状态下必现，这也是明确的产品要求。Key 以明文存设置目录下的 `api-key.txt`，权限必须保持 0600。
 - Key 明文只在 Rust 侧存在，永远不序列化给前端。`detect_key` 只回来源标签。
 - 错误统一序列化为 `{ kind, message }`，中文文案只在 Rust 维护一份。
 - 设置文件读取失败时必须先备份为 `settings.json.corrupt-时间戳`，再回退默认值；否则窗口位置自动保存会覆盖原文件。
