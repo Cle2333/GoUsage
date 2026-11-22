@@ -6,7 +6,7 @@ use tauri::{Manager, State, WebviewWindow};
 use crate::apikey;
 use crate::client::UsageClient;
 use crate::error::{AppError, ErrorKind};
-use crate::models::StatusResult;
+use crate::models::{StatusResult, UsageSnapshot};
 use crate::secret::SecretStore;
 use crate::settings::{AppSettings, SettingsStore};
 use crate::window_state;
@@ -19,6 +19,12 @@ pub struct AppState {
     /// 托盘是否创建成功。为 false 时窗口关闭必须真正退出，
     /// 否则进程会失去唯一入口（窗口隐藏 + 无托盘）。
     pub tray_ready: std::sync::Mutex<bool>,
+    /// 最近一次成功的额度快照，供托盘菜单展示。
+    pub latest_snapshot: std::sync::Mutex<Option<UsageSnapshot>>,
+    /// 托盘菜单里三行用量文本的句柄。TrayIcon 不提供菜单 getter，
+    /// 所以在建菜单时把句柄存下来，刷新时直接改文字。
+    pub tray_summary_items:
+        [std::sync::Mutex<Option<tauri::menu::MenuItem<tauri::Wry>>>; 3],
 }
 
 impl AppState {
@@ -28,6 +34,12 @@ impl AppState {
             client: Arc::new(UsageClient::new()),
             settings: std::sync::Mutex::new(settings),
             tray_ready: std::sync::Mutex::new(false),
+            latest_snapshot: std::sync::Mutex::new(None),
+            tray_summary_items: [
+                std::sync::Mutex::new(None),
+                std::sync::Mutex::new(None),
+                std::sync::Mutex::new(None),
+            ],
         }
     }
 
@@ -41,18 +53,36 @@ impl AppState {
     pub fn is_tray_ready(&self) -> bool {
         self.tray_ready.lock().map(|guard| *guard).unwrap_or(false)
     }
+
+    /// 记录最新快照并刷新托盘菜单里的用量文本。
+    pub fn record_snapshot(&self, snapshot: &UsageSnapshot) {
+        if let Ok(mut guard) = self.latest_snapshot.lock() {
+            *guard = Some(snapshot.clone());
+        }
+    }
+
+    pub fn snapshot_of_latest(&self) -> Option<UsageSnapshot> {
+        self.latest_snapshot.lock().ok().and_then(|guard| guard.clone())
+    }
 }
 
 // ---------- 额度查询 ----------
 
 /// 用自解析的 Key 查一次额度。
 #[tauri::command]
-pub async fn fetch_status(state: State<'_, AppState>) -> Result<StatusResult, AppError> {
+pub async fn fetch_status(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<StatusResult, AppError> {
     let resolved = apikey::resolve(false).ok_or_else(|| {
         AppError::configuration("未找到 API Key，点击右上角设置。")
     })?;
 
     let snapshot = state.client.get_status(&resolved.key).await?;
+
+    // 记下这次结果，托盘菜单据此显示用量
+    state.record_snapshot(&snapshot);
+    crate::refresh_tray_summary(&app);
 
     Ok(StatusResult {
         snapshot,

@@ -6,6 +6,9 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
+    // 同时监听 IPv4/IPv6：本机 macOS 上 vite 默认只绑 [::1]，
+    // WebView 解析 localhost 到 127.0.0.1 时会连不上。
+    host: "127.0.0.1",
     watch: {
       ignored: ["**/src-tauri/**"],
     },

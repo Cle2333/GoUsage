@@ -39,6 +39,7 @@ npm run tauri dev               # 跑应用
 - **`RunEvent::ExitRequested` 不能无条件 `prevent_exit()`**：`app.exit(code)` 也会触发这个事件（`code` 为 `Some`），无条件拦截会让托盘「退出」失效、进程杀不掉。规则是只在 `code.is_none()`（窗口全被销毁）时拦，见 `should_stay_resident` 和它的两个测试。
 - macOS 用 `ActivationPolicy::Accessory` 隐藏 Dock 图标；Windows 用 `skipTaskbar`。
 - 托盘图标在 macOS 用 `icons/tray.png` + `icon_as_template(true)`，图形必须是纯黑 + alpha。
+- 托盘菜单顶部三行用量摘要由 `tray_summary.rs` 生成，文案必须与 `src/lib/format.ts` 逐字一致（同一份信息在两处展示，措辞不同会让用户以为是两个数）。`TrayIcon` 没有菜单 getter，句柄存在 `AppState.tray_summary_items` 里。
 - **不要**在 `tauri.conf.json` 里再配 `app.trayIcon`：会和代码里的 `TrayIconBuilder` 重复创建。
 - 窗口阴影用 CSS `box-shadow`，`tauri.conf.json` 里 `shadow: false`；原生矩形阴影配圆角卡片会露出直角。
 - 窗口不透明度作用在 `.card` 的 CSS `opacity` 上（Tauri 没有 `set_opacity`）。
@@ -49,6 +50,7 @@ npm run tauri dev               # 跑应用
 ## 数据与密钥
 
 - Key 读取顺序：系统凭据库 → `OPENCODE_GO_API_KEY` → CC Switch 数据库。
+- 凭据库访问必须有超时 + 熔断：macOS 的钥匙串授权框无人应答时调用会永久阻塞，把整个 UI 一起冻住。`secret.rs` 每次访问限时 2 秒，连续 3 次失败后本次运行内直接跳过（`is_circuit_open`），退化为从环境变量 / CC Switch 找 Key。
 - Key 明文只在 Rust 侧存在，永远不序列化给前端。`detect_key` 只回来源标签。
 - 错误统一序列化为 `{ kind, message }`，中文文案只在 Rust 维护一份。
 - 设置文件读取失败时必须先备份为 `settings.json.corrupt-时间戳`，再回退默认值；否则窗口位置自动保存会覆盖原文件。

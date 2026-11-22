@@ -7,6 +7,7 @@ mod models;
 mod parser;
 mod secret;
 mod settings;
+mod tray_summary;
 mod window_state;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -18,6 +19,32 @@ use settings::{default_settings_directory, SettingsStore};
 
 /// 设置窗口的标签。主窗口固定叫 "main"（tauri.conf.json 里定义）。
 const SETTINGS_LABEL: &str = "settings";
+
+/// 托盘菜单里三行用量信息的 id，用于刷新文字。
+const TRAY_SUMMARY_IDS: [&str; 3] = ["summary-5h", "summary-week", "summary-month"];
+
+/// 刷新托盘菜单的用量行。
+///
+/// TrayIcon 没有菜单 getter，所以菜单项的句柄在建好菜单后存进 AppState，
+/// 这里直接拿句柄改文字。这些项只做展示，`enabled=false` 不可点击。
+pub fn refresh_tray_summary(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    let snapshot = state.snapshot_of_latest();
+    let now = chrono::Local::now();
+    let lines = tray_summary::summarize_snapshot(snapshot.as_ref(), now);
+
+    for (slot, text) in state.tray_summary_items.iter().zip(lines.iter()) {
+        let Ok(guard) = slot.lock() else {
+            continue;
+        };
+        let Some(item) = guard.as_ref() else {
+            continue;
+        };
+        if let Err(error) = item.set_text(text) {
+            eprintln!("更新托盘用量文字失败：{error}");
+        }
+    }
+}
 
 /// 打开（或聚焦）设置窗口。
 ///
@@ -85,6 +112,18 @@ fn toggle_main_window(app: &tauri::AppHandle) {
 
 fn build_tray(app: &tauri::AppHandle) -> Result<(), String> {
     let menu_error = |error: tauri::Error| error.to_string();
+
+    // 顶部三行用量摘要：只读展示，因此 enabled=false
+    let now = chrono::Local::now();
+    let lines = tray_summary::summarize_snapshot(None, now);
+    let summary_5h = MenuItem::with_id(app, TRAY_SUMMARY_IDS[0], &lines[0], false, None::<&str>)
+        .map_err(menu_error)?;
+    let summary_week = MenuItem::with_id(app, TRAY_SUMMARY_IDS[1], &lines[1], false, None::<&str>)
+        .map_err(menu_error)?;
+    let summary_month = MenuItem::with_id(app, TRAY_SUMMARY_IDS[2], &lines[2], false, None::<&str>)
+        .map_err(menu_error)?;
+    let summary_separator = PredefinedMenuItem::separator(app).map_err(menu_error)?;
+
     let toggle_item = MenuItem::with_id(app, "toggle", "显示 / 隐藏", true, None::<&str>)
         .map_err(menu_error)?;
     let refresh_item = MenuItem::with_id(app, "refresh", "立即刷新", true, None::<&str>)
@@ -97,6 +136,10 @@ fn build_tray(app: &tauri::AppHandle) -> Result<(), String> {
     let menu = Menu::with_items(
         app,
         &[
+            &summary_5h,
+            &summary_week,
+            &summary_month,
+            &summary_separator,
             &toggle_item,
             &refresh_item,
             &settings_item,
@@ -158,6 +201,19 @@ fn build_tray(app: &tauri::AppHandle) -> Result<(), String> {
     }
 
     builder.build(app).map_err(|error| error.to_string())?;
+
+    // 存下句柄，供 refresh_tray_summary 改文字
+    let state = app.state::<AppState>();
+    for (slot, item) in state
+        .tray_summary_items
+        .iter()
+        .zip([summary_5h.clone(), summary_week.clone(), summary_month.clone()])
+    {
+        if let Ok(mut guard) = slot.lock() {
+            *guard = Some(item);
+        }
+    }
+
     Ok(())
 }
 
